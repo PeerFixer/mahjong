@@ -9,7 +9,14 @@ export type SeatIndex = 0 | 1 | 2 | 3;
 
 export type Wind = 'east' | 'south' | 'west' | 'north';
 
-export type PresetId = 'henan_hun' | 'henan_plain' | 'henan_nowind' | 'custom' | 'mcr';
+export type PresetId =
+  | 'henan_hun'
+  | 'henan_plain'
+  | 'henan_nowind'
+  | 'mcr_standard'
+  | 'mcr_casual'
+  | 'custom'
+  | 'mcr';
 export type RuleSetId = 'henan' | 'mcr';
 
 export interface RuleConfig {
@@ -44,6 +51,11 @@ export interface RuleConfig {
   // 整场局制
   readonly matchMode: 'free' | 'fixed';
   readonly totalRounds: 4 | 8 | 16; // 仅 matchMode='fixed' 生效
+  /**
+   * 起胡番数门槛（仅 ruleSetId === 'mcr' 生效；花牌番不计入门槛）。
+   * 向后兼容旧 JSON/预设：省略时由 resolveMinFan(config) 解析为 henan=0, mcr=8。
+   */
+  readonly minFan?: number;
 }
 
 // ============================================================================
@@ -133,6 +145,7 @@ export interface MultiplierItem {
   readonly label: string;
   readonly factor: number; // 河南为 2；国标可复用或走 fan 字段
   readonly fan?: number; // 预留国标番数
+  readonly count?: number; // 国标独立多组次数（省略或 1 表示单次）
 }
 
 export interface TransferDetail {
@@ -152,6 +165,9 @@ export interface WinnerBreakdown {
   readonly multipliers: readonly MultiplierItem[];
   readonly totalMultiplier: number;
   readonly totalFan?: number; // 预留国标总番数
+  readonly baseFan?: number; // 不含花牌的基本番合计
+  readonly flowerFan?: number; // 花牌番数（亮出花牌张数）
+  readonly flowers?: readonly TileId[]; // 赢家本局亮出的花牌 ID 列表
   readonly transfers: readonly TransferDetail[];
 }
 
@@ -241,10 +257,14 @@ export type GameEvent =
       readonly robbed: boolean;
     })
   | (BaseGameEvent & {
-      readonly type: 'flower_replaced'; // 预留国标
+      readonly type: 'flower_replaced';
       readonly seat: SeatIndex;
       readonly flowerTile: TileId;
-      readonly replacementTile: TileId;
+      /** 牌墙剩余 0 张无牌可补时为 null（紧随其后触发 round_drawn） */
+      readonly replacementTile: TileId | null;
+      readonly remainingWallCount?: number;
+      /** true 表示开局起手自动补花，false/undefined 表示行牌摸牌/杠后补花 */
+      readonly isInitial?: boolean;
     })
   | (BaseGameEvent & {
       readonly type: 'action_passed';
@@ -367,6 +387,16 @@ export interface TenpaiWaitInfo {
   readonly tileKind: TileKind;
   /** 仅扣除合法可见牌后计算的理论剩余张数（0..4），绝不扣除他家暗杠与他家暗手牌 */
   readonly remainingCount: number;
+  /** 国标专用：自摸或点炮任一情形满足 minFan 即为 true；undefined 表示无门槛限制 */
+  readonly meetsMinFan?: boolean;
+  /** 国标专用：自摸预估基本番（不含花牌） */
+  readonly selfDrawFan?: number;
+  /** 国标专用：点炮预估基本番（不含花牌） */
+  readonly discardWinFan?: number;
+  /** 国标专用：自摸是否满足起胡门槛 */
+  readonly selfDrawMeetsMinFan?: boolean;
+  /** 国标专用：点炮是否满足起胡门槛 */
+  readonly discardWinMeetsMinFan?: boolean;
 }
 
 export interface DiscardTenpaiHint {
@@ -424,7 +454,7 @@ export interface ReplayPlayerMeta {
 export interface ReplayKeyFrame {
   /** 对应 events 数组的下标 */
   readonly eventIndex: number;
-  readonly kind: 'peng' | 'kong' | 'hu' | 'draw';
+  readonly kind: 'chi' | 'peng' | 'kong' | 'hu' | 'draw';
   readonly seat?: SeatIndex;
   readonly label: string;
 }

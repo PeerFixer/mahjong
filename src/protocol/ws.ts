@@ -90,6 +90,7 @@ export type AudioCueEvent =
       readonly kongType: 'exposed_kong' | 'added_kong' | 'concealed_kong';
     }
   | { readonly kind: 'meld_chi'; readonly seat: SeatIndex }
+  | { readonly kind: 'flower_replace'; readonly seat: SeatIndex; readonly count: number }
   | { readonly kind: 'turn_attention'; readonly reason: 'my_turn' | 'claim_available' }
   | {
       readonly kind: 'round_hu';

@@ -450,19 +450,26 @@ function applyReplayEvent(state: GameState, event: GameEvent): GameState {
     }
 
     case 'flower_replaced': {
-      const nextPlayers = updatePlayerAt(state.players, event.seat, (p) => ({
-        ...p,
-        hand: [...removeOne(p.hand, event.flowerTile), event.replacementTile],
-        flowers: [...p.flowers, event.flowerTile],
-      }));
+      if (event.replacementTile !== null) {
+        const replacementTile = event.replacementTile;
+        const nextPlayers = updatePlayerAt(state.players, event.seat, (p) => ({
+          ...p,
+          hand: [...removeOne(p.hand, event.flowerTile), replacementTile],
+          flowers: [...p.flowers, event.flowerTile],
+        }));
+        return {
+          ...state,
+          wall: state.wall.slice(0, -1),
+          players: nextPlayers,
+          turnContext: {
+            ...state.turnContext,
+            lastDrawnTile: replacementTile,
+          },
+          eventSeq: event.seq,
+        };
+      }
       return {
         ...state,
-        wall: state.wall.slice(0, -1),
-        players: nextPlayers,
-        turnContext: {
-          ...state.turnContext,
-          lastDrawnTile: event.replacementTile,
-        },
         eventSeq: event.seq,
       };
     }

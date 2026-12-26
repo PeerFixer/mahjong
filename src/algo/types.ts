@@ -1,6 +1,52 @@
 import type { DiscardTenpaiHint, Meld, RuleConfig, TileId, TileKind } from '../core';
 
-export type StandardWinPattern = 'standard_3n2' | 'seven_pairs' | 'four_hun' | string;
+export type StandardWinPattern =
+  | 'standard_3n2'
+  | 'seven_pairs'
+  | 'four_hun'
+  | 'thirteen_orphans'
+  | 'seven_stars_knitted'
+  | 'all_unmatched'
+  | 'knitted_straight'
+  | string;
+
+export type ConcealedMeldKind = 'seq' | 'triplet';
+
+export interface ConcealedMeldGroup {
+  readonly kind: ConcealedMeldKind;
+  /** 顺子为起始 TileKind（如 123万 -> 0），刻子为该牌 TileKind */
+  readonly baseKind: TileKind;
+  /** 组成该面子的 3 个 TileKind（已升序） */
+  readonly tileKinds: readonly [TileKind, TileKind, TileKind];
+}
+
+export type HandDecomposition =
+  | {
+      readonly pattern: 'standard_3n2';
+      readonly concealedMelds: readonly ConcealedMeldGroup[];
+      readonly pairKind: TileKind;
+    }
+  | {
+      readonly pattern: 'seven_pairs';
+      /** 7 个对子的 TileKind（升序，四张相同出现两次） */
+      readonly pairKinds: readonly TileKind[];
+    }
+  | {
+      readonly pattern: 'thirteen_orphans';
+      readonly pairKind: TileKind;
+    }
+  | {
+      readonly pattern: 'seven_stars_knitted' | 'all_unmatched';
+      readonly tileKinds: readonly TileKind[];
+    }
+  | {
+      readonly pattern: 'knitted_straight';
+      /** 3 种花色分配的 147 / 258 / 369 组合龙 9 张 TileKind */
+      readonly knittedKinds: readonly TileKind[];
+      /** 额外 1 组暗面子（若已有 1 组副露则为 null） */
+      readonly extraConcealedMeld: ConcealedMeldGroup | null;
+      readonly pairKind: TileKind;
+    };
 
 export interface HuCheckInput {
   /** 待判定手牌（含刚摸进/点炮/抢杠的那张牌，长度 = 14 - 3 * meldCount） */

@@ -152,3 +152,70 @@ v2.0 核心不变量：
   npm run typecheck && npm run check:deps && npm run test && npm run test:stress && npm run build && npm run test:e2e
   ```
   （注：基线全量回归门禁 `npm run typecheck && npm run check:deps && npm run test && npm run test:stress && npm run build` 亦须全部退出码 `0`。）
+
+---
+
+## 7. v3.0 增量工程规范（Wave 6A 起生效）
+
+以下规范在完整保留第 1–6 节 v1.0/v2.0 铁律的基础上，追加 v3.0 国标麻将（MCR，国家体育总局 1998 版）双玩法接入的强制护栏。
+
+### 7.1 v3.0 只读事实来源与零回归保护
+
+- `docs/SPEC.md`、`docs/SPEC_V2.md` 与 `docs/SPEC_V3.md` **绝对只读**，严禁任何修改、删减或擅自变更规则口径。
+- `docs/ARCHITECTURE_V3.md` 为 v3.0 增量架构设计与施工蓝图。
+- **Wave 6A 冻结契约**（Wave 6B、Wave 6C 与 Wave 7 期间只读，任何跨层修改必须由协调者统一评审并同步更新文档）：
+  - `src/core/types.ts`、`src/core/presets.ts`、`src/core/index.ts`
+  - `src/algo/types.ts`
+  - `src/rules/types.ts`
+  - `src/protocol/ws.ts`
+- **v1.0 河南与 v2.0 资产零回归保护**：`src/rules/henan/**`、`src/ai/basic-ai.ts`、`src/ai/evaluator.ts` 保持零回归，原有河南 104+ 用例、千局河南压测与 v2.0 联机 E2E 必须持续 100% 通过；全站默认预设仍为 `HENAN_HUN_PRESET`（`henan_hun`）。
+
+### 7.2 分层依赖矩阵（保持 10 层零放宽）
+
+严格维持第 6.2 节的 10 层单向依赖矩阵，`scripts/check-deps.mjs`（`npm run check:deps`）保持 0 违规：
+- 不新增任何层级或依赖边。
+- `src/ai`（L4）严禁导入 `src/rules` 或 `src/engine`。
+- 核心层（`core / protocol / algo / rules / engine / ai`）严禁导入 `react`、`react-dom`、`zustand`、`window`、`document` 或后端库/Node 内置模块。
+
+### 7.3 v3.0 各 Wave 目录所有权（并行零冲突边界）
+
+| Wave / Agent | 允许写入的目录/文件 | 禁止触碰 |
+| :--- | :--- | :--- |
+| **Wave 6A**（契约与护栏） | `src/core/types.ts`、`src/core/presets.ts`、`src/core/index.ts`、`src/algo/types.ts`、`src/rules/types.ts`、`src/protocol/ws.ts`、最小编译守卫（`src/audio/sfx-synth.ts` 1 行占位、`src/engine/replay.ts` `replacementTile !== null` 守卫、`src/ui/components/SetupPanel.tsx` 类型收窄放宽为 `BuiltinPresetId`）、`tests/core/**`、`AGENTS.md`（仅追加第 7 节） | `docs/SPEC*.md`、v1.0/v2.0 业务实现 |
+| **Wave 6B-1**（算法 `algo` 扩展） | `src/algo/**`（除只读 `src/algo/types.ts`）、`tests/algo/**` | 其他 `src/*` 与 `tests/*` 目录、`docs/SPEC*.md` |
+| **Wave 6B-2**（国标 81 番 `rules/mcr`） | `src/rules/mcr/**`、`src/rules/index.ts`、`tests/rules/mcr-*.test.ts` | `src/rules/types.ts`、`src/rules/henan/**`、其他层目录、`docs/SPEC*.md` |
+| **Wave 6B-3**（引擎 `engine` 吃与补花） | `src/engine/**`、`tests/engine/**` | 其他层目录与冻结契约、`docs/SPEC*.md` |
+| **Wave 6B-4**（国标 AI `ai`） | `src/ai/mcr-evaluator.ts`、`src/ai/mcr-ai.ts`、`src/ai/index.ts`、`tests/ai/mcr-ai.test.ts` | `src/ai/types.ts`、`src/ai/basic-ai.ts`、`src/ai/evaluator.ts`、其他层目录、`docs/SPEC*.md` |
+| **Wave 6C-1**（Server + Session + Audio 接入） | `src/server/**`、`src/session/**`（除只读 `types.ts` / `remote-types.ts`）、`src/audio/**`（除只读 `types.ts`）、`tests/server/**`、`tests/audio/**` | `src/core/**`、`src/algo/**`、`src/rules/**`、`src/engine/**`、`src/ai/**`、`src/ui/**`、`docs/SPEC*.md` |
+| **Wave 6C-2**（Web UI 升级） | `src/ui/**`、`src/App.tsx`、`src/main.tsx`、`src/index.css` | 所有非 UI 层目录、`docs/SPEC*.md` |
+| **Wave 7**（集成、压测与 E2E） | `tests/integration/mcr-*.test.ts`、`tests/stress/mcr-*.test.ts`、`tests/e2e/mcr-*.test.ts`（及经协调者批准的跨层修复） | `docs/SPEC.md`、`docs/SPEC_V2.md`、`docs/SPEC_V3.md` |
+
+### 7.4 Wave 6B 并行契约纪律与跨 Wave 导出约定
+
+- **Wave 6B-1 `src/algo/index.ts` 导出约定**（Wave 6B-1 与 Wave 6B-2 解耦点）：
+  - `createMcrHuEvaluator(): HuEvaluator`
+  - `decomposeMcrHand(hand: readonly TileId[], melds: readonly Meld[]): readonly HandDecomposition[]`
+  - `canFormThirteenOrphans`、`canFormSevenStarsKnitted`、`canFormAllUnmatched`、`canFormKnittedStraight`
+- **零阻塞真并行策略**：
+  - **Wave 6B-2（`rules/mcr`）**：在 6B-1 未合入前，`McrFanEngine` 与 `McrRuleSet` 通过依赖注入接收 `decomposeHand` 与 `HuEvaluator`（单元测试中使用测试 Stub/辅助函数构造 `HandDecomposition` 与 `HuEvaluator`），零阻塞并行开发。
+  - **Wave 6B-3（`engine`）**：`tests/engine/**` 继续使用基于 `src/rules/types.ts` 构造的 Mock `RuleSet`（含 `includeFlowers`、`allowChi` 与 `estimateWaitFan` Mock），严禁耦合未合入的 `McrRuleSet`。
+  - **Wave 6B-4（`ai`）**：`McrAIPlayer` 仅消费 `PlayerView` 与 `src/algo`，在 `tests/ai/mcr-ai.test.ts` 中构造国标 `PlayerView` 独立验证，零依赖 `src/rules/mcr` 与 `src/engine`。
+
+### 7.5 v3.0 验收与 Release Gate 命令
+
+- **通用必跑（所有 Wave）**：
+  ```bash
+  npm run typecheck && npm run check:deps
+  ```
+- **按 Wave 验收**：
+  - **Wave 6A**：`npm run typecheck && npm run check:deps && npm run test -- tests/core`
+  - **Wave 6B-1**：`npm run typecheck && npm run check:deps && npm run test -- tests/algo`
+  - **Wave 6B-2**：`npm run typecheck && npm run check:deps && npm run test -- tests/rules`
+  - **Wave 6B-3**：`npm run typecheck && npm run check:deps && npm run test -- tests/engine`
+  - **Wave 6B-4**：`npm run typecheck && npm run check:deps && npm run test -- tests/ai`
+  - **Wave 6C-1**：`npm run typecheck && npm run check:deps && npm run test:server && npm run test:audio`
+  - **Wave 6C-2**：`npm run typecheck && npm run check:deps && npm run build`
+- **Wave 7 全量 Release Gate**：
+  ```bash
+  npm run typecheck && npm run check:deps && npm run test && npm run test:stress && npm run build && npm run test:e2e
+  ```

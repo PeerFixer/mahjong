@@ -406,6 +406,9 @@ export function createSfxController(
         break;
       }
 
+      case 'flower_replace':
+        break;
+
       default: {
         const _exhaustive: never = cue;
         return _exhaustive;

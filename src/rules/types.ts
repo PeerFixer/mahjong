@@ -36,9 +36,20 @@ export interface WinContext {
   readonly flowerCount: number; // 预留国标：花牌数
 }
 
+export interface WaitFanEstimate {
+  readonly baseFan: number;
+  readonly meetsMinFan: boolean;
+}
+
 export interface ScoreCalculator {
   /** 校验是否满足起胡门槛（河南恒为 true；国标需不含花 >= 8 番） */
   meetsMinWinThreshold(ctx: WinContext, config: RuleConfig): boolean;
+
+  /**
+   * 可选扩展（国标专用）：给定待胡上下文，估算该听口的不含花基本番与是否满足 minFan。
+   * 河南规则与旧 Mock 无需实现此方法；缺省时 view-projector 视为无门槛限制。
+   */
+  estimateWaitFan?(ctx: WinContext, config: RuleConfig): WaitFanEstimate;
 
   /** 计算单人或一炮多响的完整胡牌结算（保证净盈亏零和） */
   calculateWinSettlement(

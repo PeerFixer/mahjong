@@ -4,7 +4,7 @@ import {
   BUILTIN_PRESETS,
   DEFAULT_RULE_CONFIG,
   validateRuleConfig,
-  type BuiltinHenanPresetId,
+  type BuiltinPresetId,
 } from '../../core';
 
 export interface SetupPanelProps {
@@ -17,7 +17,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
   onStartMatch,
 }) => {
   const [config, setConfig] = useState<RuleConfig>(initialConfig);
-  const [activePreset, setActivePreset] = useState<BuiltinHenanPresetId | 'custom'>(
+  const [activePreset, setActivePreset] = useState<BuiltinPresetId | 'custom'>(
     initialConfig.presetId === 'henan_hun' ||
       initialConfig.presetId === 'henan_plain' ||
       initialConfig.presetId === 'henan_nowind'
@@ -25,7 +25,7 @@ export const SetupPanel: React.FC<SetupPanelProps> = ({
       : 'custom',
   );
 
-  const handleSelectPreset = (presetId: BuiltinHenanPresetId) => {
+  const handleSelectPreset = (presetId: BuiltinPresetId) => {
     const preset = BUILTIN_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setActivePreset(presetId);
