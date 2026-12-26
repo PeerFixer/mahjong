@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.local
+
+# Runtime persistence data (presets, BGM metadata & uploaded audio files)
+data/
+
+# Local design and specification docs
+docs/
+/doc/
+
