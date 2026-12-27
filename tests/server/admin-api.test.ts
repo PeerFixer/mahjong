@@ -456,6 +456,89 @@ describe('Admin Auth & Public/Admin API', () => {
       ).data.preset;
       expect(updatedMcr.config.minFan).toBe(10);
     });
+
+    it('allows toggling builtin preset enabled via PUT/PATCH, blocks readonly field edits, auto-falls back default, and prevents disabling last enabled preset', async () => {
+      // Editing name/config on builtin via PUT or PATCH still returns BUILTIN_PRESET_READONLY
+      const putNameRes = await fetch(`${ctx.baseUrl}/api/admin/presets/henan_hun`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: '非法改名', enabled: false }),
+      });
+      expect(putNameRes.status).toBe(403);
+      expect(((await putNameRes.json()) as ApiFailure).error.code).toBe(
+        'BUILTIN_PRESET_READONLY',
+      );
+
+      const patchConfigRes = await fetch(`${ctx.baseUrl}/api/admin/presets/mcr_standard`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config: { ...MCR_STANDARD_PRESET, minFan: 2 } }),
+      });
+      expect(patchConfigRes.status).toBe(403);
+      expect(((await patchConfigRes.json()) as ApiFailure).error.code).toBe(
+        'BUILTIN_PRESET_READONLY',
+      );
+
+      // Disabling default builtin preset henan_hun via PUT succeeds and falls back to henan_plain
+      const disableDefaultRes = await fetch(`${ctx.baseUrl}/api/admin/presets/henan_hun`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(disableDefaultRes.status).toBe(200);
+      const disableDefaultJson = (await disableDefaultRes.json()) as ApiSuccess<UpdatePresetResponse>;
+      expect(disableDefaultJson.data.preset.enabled).toBe(false);
+      expect(disableDefaultJson.data.fallbackToDefault).toBe(true);
+      expect(disableDefaultJson.data.defaultPresetId).toBe('henan_plain');
+
+      // Public /api/presets hides disabled builtin preset
+      const pubRes = await fetch(`${ctx.baseUrl}/api/presets`);
+      const pubJson = (await pubRes.json()) as ApiSuccess<PresetListPayload>;
+      expect(pubJson.data.defaultPresetId).toBe('henan_plain');
+      expect(pubJson.data.presets.some((p) => p.id === 'henan_hun')).toBe(false);
+
+      // Disabled builtin preset cannot be set as default
+      const setDisabledDefault = await fetch(
+        `${ctx.baseUrl}/api/admin/presets/henan_hun/set-default`,
+        { method: 'POST' },
+      );
+      expect(setDisabledDefault.status).toBe(409);
+      expect(((await setDisabledDefault.json()) as ApiFailure).error.code).toBe(
+        'PRESET_DISABLED',
+      );
+
+      // Disable 3 more presets via PATCH until only mcr_casual remains enabled
+      for (const id of ['henan_plain', 'henan_nowind', 'mcr_standard']) {
+        const res = await fetch(`${ctx.baseUrl}/api/admin/presets/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: false }),
+        });
+        expect(res.status).toBe(200);
+      }
+
+      // Disabling the last remaining enabled preset is rejected with BAD_REQUEST
+      const disableLastRes = await fetch(`${ctx.baseUrl}/api/admin/presets/mcr_casual`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(disableLastRes.status).toBe(400);
+      const disableLastErr = (await disableLastRes.json()) as ApiFailure;
+      expect(disableLastErr.error.code).toBe('BAD_REQUEST');
+      expect(disableLastErr.error.message).toContain('至少需要保留一个启用的玩法预设');
+
+      // Re-enable henan_hun via PUT
+      const reEnableRes = await fetch(`${ctx.baseUrl}/api/admin/presets/henan_hun`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: true }),
+      });
+      expect(reEnableRes.status).toBe(200);
+      expect(
+        ((await reEnableRes.json()) as ApiSuccess<UpdatePresetResponse>).data.preset.enabled,
+      ).toBe(true);
+    });
   });
 
   describe('BGM Batch Upload, Management & Range Streaming', () => {

@@ -204,8 +204,11 @@ describe('audio/audio-manager', () => {
   it('wakes up both suspended AudioContext and autoplay-blocked BGM on notifyUserInteraction', async () => {
     const fakeAudio = createFakeAudio(true);
     const fakeCtx = createFakeAudioContext();
+    const storage = createMemoryStorage({
+      [AUDIO_PREFERENCES_STORAGE_KEY]: JSON.stringify({ bgmEnabled: true }),
+    });
     const manager = createAudioManager({
-      storage: createMemoryStorage(),
+      storage,
       createAudioElement: () => fakeAudio,
       createAudioContext: () => fakeCtx.ctx,
     });

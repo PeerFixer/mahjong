@@ -206,12 +206,12 @@ export const TableBoard: React.FC<TableBoardProps> = ({
       readonly actorName: string;
       readonly newFlowers: readonly TileId[];
       readonly totalCount: number;
+      readonly expiresAt: number;
     }>
   >([]);
   const prevViewRef = useRef<PlayerView | null>(null);
   const effectSeqRef = useRef(0);
   const effectTimersRef = useRef<Map<number, number>>(new Map());
-  const flowerToastTimersRef = useRef<Map<number, number>>(new Map());
   const announcedPendingKongRef = useRef<string | null>(null);
 
   const clearAllActionEffects = useCallback(() => {
@@ -219,10 +219,6 @@ export const TableBoard: React.FC<TableBoardProps> = ({
       window.clearTimeout(timer);
     }
     effectTimersRef.current.clear();
-    for (const timer of flowerToastTimersRef.current.values()) {
-      window.clearTimeout(timer);
-    }
-    flowerToastTimersRef.current.clear();
     announcedPendingKongRef.current = null;
     setActiveEffects([]);
     setFlowerToasts([]);
@@ -234,12 +230,20 @@ export const TableBoard: React.FC<TableBoardProps> = ({
         window.clearTimeout(timer);
       }
       effectTimersRef.current.clear();
-      for (const timer of flowerToastTimersRef.current.values()) {
-        window.clearTimeout(timer);
-      }
-      flowerToastTimersRef.current.clear();
     };
   }, []);
+
+  // Declarative auto-dismiss for flower replacement toasts (StrictMode-safe)
+  useEffect(() => {
+    if (flowerToasts.length === 0) return;
+    const soonest = Math.min(...flowerToasts.map((t) => t.expiresAt));
+    const delay = Math.max(0, soonest - Date.now());
+    const timer = window.setTimeout(() => {
+      const cutoff = Date.now();
+      setFlowerToasts((current) => current.filter((t) => t.expiresAt > cutoff));
+    }, delay + 16);
+    return () => window.clearTimeout(timer);
+  }, [flowerToasts]);
 
   useEffect(() => {
     const prev = prevViewRef.current;
@@ -281,12 +285,14 @@ export const TableBoard: React.FC<TableBoardProps> = ({
     }
 
     // Spawn lightweight flower replacement toasts (both opening auto-flowers and in-turn flowers)
+    const expiresAt = Date.now() + FLOWER_TOAST_DURATION_MS;
     const spawnedFlowers: Array<{
       readonly id: number;
       readonly seat: SeatIndex;
       readonly actorName: string;
       readonly newFlowers: readonly TileId[];
       readonly totalCount: number;
+      readonly expiresAt: number;
     }> = [];
     for (let s = 0; s < 4; s += 1) {
       const seat = s as SeatIndex;
@@ -300,19 +306,13 @@ export const TableBoard: React.FC<TableBoardProps> = ({
           actorName: resolveSeatName(seat),
           newFlowers: nextFlowers.slice(prevLen),
           totalCount: nextFlowers.length,
+          expiresAt,
         });
       }
     }
 
     if (spawnedFlowers.length > 0) {
       setFlowerToasts((current) => [...current, ...spawnedFlowers].slice(-4));
-      for (const toast of spawnedFlowers) {
-        const timer = window.setTimeout(() => {
-          flowerToastTimersRef.current.delete(toast.id);
-          setFlowerToasts((current) => current.filter((t) => t.id !== toast.id));
-        }, FLOWER_TOAST_DURATION_MS);
-        flowerToastTimersRef.current.set(toast.id, timer);
-      }
     }
 
     if (!prev || prev.roundIndex !== view.roundIndex) return;

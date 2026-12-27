@@ -181,6 +181,12 @@ export function createAdminRouter(deps: AdminRoutesDeps): Router {
     res.status(200).json({ ok: true, data });
   });
 
+  router.put('/presets/:id', async (req, res) => {
+    const id = paramAsString(req.params.id);
+    const data = await presetStore.update(id, req.body as UpdatePresetRequest);
+    res.status(200).json({ ok: true, data });
+  });
+
   router.delete('/presets/:id', async (req, res) => {
     const id = paramAsString(req.params.id);
     const data = await presetStore.remove(id);

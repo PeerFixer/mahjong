@@ -1,6 +1,5 @@
 import {
   assertValidRuleConfig,
-  compareTileIds,
   getTileInfo,
   shuffleDeterministic,
   type GameEvent,
@@ -210,10 +209,6 @@ export function dealAndStartPlaying(
           isInitial: true,
         });
       }
-    }
-
-    for (let s = 0; s < 4; s++) {
-      handsBySeat[s].sort(compareTileIds);
     }
 
     const finalDealerHand = handsBySeat[state.dealerSeat];

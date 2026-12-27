@@ -452,40 +452,61 @@ export function computeKnittedStraightShanten(
   counts: Uint8Array,
   totalTiles: number,
   meldCount: number,
+  currentBestShanten?: number,
 ): number {
   if (meldCount > 1) {
     return 99;
   }
 
-  const rem = new Uint8Array(STANDARD_KIND_COUNT);
-  let bestKept = 0;
+  const maxTarget = 13 - 3 * meldCount;
+  const maxPossibleExtra = meldCount === 1 ? 2 : 5;
+  let bestKept =
+    currentBestShanten !== undefined ? Math.max(0, maxTarget - currentBestShanten) : 0;
+  let rem: Uint8Array | null = null;
 
   for (let p = 0; p < KNITTED_SUIT_PERMS.length; p++) {
     const [g0, g1, g2] = KNITTED_SUIT_PERMS[p];
-    const knittedKinds = [
-      g0,
-      g0 + 3,
-      g0 + 6,
-      9 + g1,
-      9 + g1 + 3,
-      9 + g1 + 6,
-      18 + g2,
-      18 + g2 + 3,
-      18 + g2 + 6,
-    ];
+    const k0 = g0;
+    const k1 = g0 + 3;
+    const k2 = g0 + 6;
+    const k3 = 9 + g1;
+    const k4 = 9 + g1 + 3;
+    const k5 = 9 + g1 + 6;
+    const k6 = 18 + g2;
+    const k7 = 18 + g2 + 3;
+    const k8 = 18 + g2 + 6;
 
+    const present =
+      (counts[k0] > 0 ? 1 : 0) +
+      (counts[k1] > 0 ? 1 : 0) +
+      (counts[k2] > 0 ? 1 : 0) +
+      (counts[k3] > 0 ? 1 : 0) +
+      (counts[k4] > 0 ? 1 : 0) +
+      (counts[k5] > 0 ? 1 : 0) +
+      (counts[k6] > 0 ? 1 : 0) +
+      (counts[k7] > 0 ? 1 : 0) +
+      (counts[k8] > 0 ? 1 : 0);
+
+    if (present + maxPossibleExtra <= bestKept) {
+      continue;
+    }
+
+    if (rem === null) {
+      rem = new Uint8Array(STANDARD_KIND_COUNT);
+    }
     for (let k = 0; k < STANDARD_KIND_COUNT; k++) {
       rem[k] = counts[k];
     }
 
-    let present = 0;
-    for (let i = 0; i < 9; i++) {
-      const k = knittedKinds[i];
-      if (rem[k] > 0) {
-        rem[k]--;
-        present++;
-      }
-    }
+    if (rem[k0] > 0) rem[k0]--;
+    if (rem[k1] > 0) rem[k1]--;
+    if (rem[k2] > 0) rem[k2]--;
+    if (rem[k3] > 0) rem[k3]--;
+    if (rem[k4] > 0) rem[k4]--;
+    if (rem[k5] > 0) rem[k5]--;
+    if (rem[k6] > 0) rem[k6]--;
+    if (rem[k7] > 0) rem[k7]--;
+    if (rem[k8] > 0) rem[k8]--;
 
     const remTotal = totalTiles - present;
     let extraKept = 0;
@@ -509,5 +530,5 @@ export function computeKnittedStraightShanten(
     }
   }
 
-  return 13 - 3 * meldCount - bestKept;
+  return maxTarget - bestKept;
 }

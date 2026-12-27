@@ -12,6 +12,7 @@ export interface LobbyViewProps {
   lastError: RemoteSessionError | null;
   publicPresets: PresetListPayload | null;
   audioSnapshot: AudioManagerSnapshot;
+  musicControlSlot?: React.ReactNode;
   onChangeNickname: (nickname: string) => void;
   onCreateRoom: (options: { presetId?: string; nickname: string }) => Promise<void>;
   onJoinRoom: (roomCode: string, nickname: string) => Promise<void>;
@@ -37,6 +38,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   lastError,
   publicPresets,
   audioSnapshot,
+  musicControlSlot,
   onChangeNickname,
   onCreateRoom,
   onJoinRoom,
@@ -181,7 +183,12 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+      <main className="relative flex-1 flex flex-col items-center justify-center p-4 sm:p-8">
+        {musicControlSlot && (
+          <div className="self-end mb-3 xl:mb-0 xl:absolute xl:top-3 xl:right-5 z-20">
+            {musicControlSlot}
+          </div>
+        )}
         <div className="w-full max-w-4xl space-y-5">
           {/* Invite Link Notice */}
           {inviteRoomCode && (

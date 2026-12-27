@@ -194,6 +194,17 @@ export const App: React.FC = () => {
         lastError={lastError}
         publicPresets={publicPresets}
         audioSnapshot={audioSnapshot}
+        musicControlSlot={
+          <TableMusicControls
+            bgm={audioSnapshot.bgm}
+            onPrevBgm={prevBgm}
+            onToggleBgmPlay={toggleBgmPlay}
+            onNextBgm={nextBgm}
+            onSeekBgm={seekBgm}
+            onToggleBgmMute={toggleBgmMute}
+            onChangeBgmVolume={setBgmVolume}
+          />
+        }
         onChangeNickname={setNickname}
         onCreateRoom={createRoom}
         onJoinRoom={joinRoom}
@@ -279,6 +290,8 @@ export const App: React.FC = () => {
             onToggleBgmPlay={toggleBgmPlay}
             onNextBgm={nextBgm}
             onSeekBgm={seekBgm}
+            onToggleBgmMute={toggleBgmMute}
+            onChangeBgmVolume={setBgmVolume}
           />
         }
         onSelectTile={setSelectedTile}

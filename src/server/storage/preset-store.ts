@@ -39,6 +39,7 @@ interface PersistedPresetsFile {
   readonly defaultPresetId: string;
   readonly orderIds: readonly string[];
   readonly customPresets: readonly ManagedPreset[];
+  readonly disabledBuiltinIds?: readonly string[];
 }
 
 function cloneRuleConfig(config: RuleConfig): RuleConfig {
@@ -140,6 +141,7 @@ export const createPresetStore: CreatePresetStoreFn = (
   let defaultPresetId = DEFAULT_FALLBACK_PRESET_ID;
   let customPresets: ManagedPreset[] = [];
   let orderIds: string[] = BUILTIN_PRESETS.map((p) => p.id);
+  let disabledBuiltinIds = new Set<string>();
 
   function buildAllPresets(): ManagedPreset[] {
     const customMap = new Map<string, ManagedPreset>();
@@ -154,7 +156,7 @@ export const createPresetStore: CreatePresetStoreFn = (
         name: def.name,
         description: def.description,
         isBuiltin: true,
-        enabled: true,
+        enabled: !disabledBuiltinIds.has(def.id),
         order: idx,
         config: cloneRuleConfig(def.config),
         createdAt: BUILTIN_EPOCH,
@@ -194,16 +196,28 @@ export const createPresetStore: CreatePresetStoreFn = (
     }));
   }
 
+  function pickFallbackDefaultPresetId(
+    all: readonly ManagedPreset[],
+    excludeId?: string,
+  ): string | null {
+    const candidate = all.find((p) => p.id !== excludeId && p.enabled);
+    return candidate ? candidate.id : null;
+  }
+
   async function persist(): Promise<void> {
     const all = buildAllPresets();
     orderIds = all.map((p) => p.id);
     customPresets = all.filter((p) => !p.isBuiltin);
+    const orderedDisabledBuiltins = BUILTIN_PRESETS.map((p) => p.id).filter((id) =>
+      disabledBuiltinIds.has(id),
+    );
 
     const payload: PersistedPresetsFile = {
       version: 1,
       defaultPresetId,
       orderIds,
       customPresets,
+      disabledBuiltinIds: orderedDisabledBuiltins,
     };
     await writeJsonFileAtomic(presetsFile, payload);
   }
@@ -214,6 +228,7 @@ export const createPresetStore: CreatePresetStoreFn = (
       defaultPresetId = DEFAULT_FALLBACK_PRESET_ID;
       customPresets = [];
       orderIds = BUILTIN_PRESETS.map((p) => p.id);
+      disabledBuiltinIds = new Set<string>();
       await persist();
       initialized = true;
       return;
@@ -232,13 +247,28 @@ export const createPresetStore: CreatePresetStoreFn = (
       ? existing.orderIds.filter((id): id is string => typeof id === 'string')
       : BUILTIN_PRESETS.map((p) => p.id);
 
-    const all = buildAllPresets();
+    disabledBuiltinIds = new Set<string>(
+      Array.isArray(existing.disabledBuiltinIds)
+        ? existing.disabledBuiltinIds.filter(
+            (id): id is string => typeof id === 'string' && BUILTIN_IDS.has(id),
+          )
+        : [],
+    );
+
+    let all = buildAllPresets();
+    if (!all.some((p) => p.enabled)) {
+      disabledBuiltinIds.delete(DEFAULT_FALLBACK_PRESET_ID);
+      all = buildAllPresets();
+    }
     orderIds = all.map((p) => p.id);
 
     const candidateDefault =
       typeof existing.defaultPresetId === 'string' ? existing.defaultPresetId : '';
-    const defaultPreset = all.find((p) => p.id === candidateDefault && p.enabled);
-    defaultPresetId = defaultPreset ? defaultPreset.id : DEFAULT_FALLBACK_PRESET_ID;
+    const defaultPreset =
+      all.find((p) => p.id === candidateDefault && p.enabled) ??
+      all.find((p) => p.id === DEFAULT_FALLBACK_PRESET_ID && p.enabled) ??
+      all.find((p) => p.enabled)!;
+    defaultPresetId = defaultPreset.id;
 
     initialized = true;
   }
@@ -291,7 +321,8 @@ export const createPresetStore: CreatePresetStoreFn = (
         const all = buildAllPresets();
         const found =
           all.find((p) => p.id === defaultPresetId && p.enabled) ??
-          all.find((p) => p.id === DEFAULT_FALLBACK_PRESET_ID)!;
+          all.find((p) => p.id === DEFAULT_FALLBACK_PRESET_ID && p.enabled) ??
+          all.find((p) => p.enabled)!;
         return found;
       });
     },
@@ -381,12 +412,58 @@ export const createPresetStore: CreatePresetStoreFn = (
           throw new ServerProtocolError('BAD_REQUEST', '请求体不能为空');
         }
 
-        const existing = buildAllPresets().find((p) => p.id === id);
+        const all = buildAllPresets();
+        const existing = all.find((p) => p.id === id);
         if (!existing) {
           throw new ServerProtocolError('NOT_FOUND', `未找到预设: ${id}`);
         }
+
         if (existing.isBuiltin) {
-          throw new ServerProtocolError('BUILTIN_PRESET_READONLY', '内置预设只读，禁止修改');
+          if (
+            input.name !== undefined ||
+            input.description !== undefined ||
+            input.config !== undefined
+          ) {
+            throw new ServerProtocolError(
+              'BUILTIN_PRESET_READONLY',
+              '内置预设只读，仅允许切换启用状态，禁止修改名称、说明或规则配置',
+            );
+          }
+          if (typeof input.enabled !== 'boolean') {
+            throw new ServerProtocolError('BAD_REQUEST', 'enabled 必须为布尔值');
+          }
+
+          const nextEnabled = input.enabled;
+          if (existing.enabled && !nextEnabled) {
+            const enabledCount = all.filter((p) => p.enabled).length;
+            if (enabledCount <= 1) {
+              throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+            }
+          }
+
+          if (nextEnabled) {
+            disabledBuiltinIds.delete(id);
+          } else {
+            disabledBuiltinIds.add(id);
+          }
+
+          let fallbackToDefault = false;
+          if (defaultPresetId === id && !nextEnabled) {
+            const fallbackId = pickFallbackDefaultPresetId(all, id);
+            if (!fallbackId) {
+              throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+            }
+            defaultPresetId = fallbackId;
+            fallbackToDefault = true;
+          }
+
+          await persist();
+
+          return {
+            preset: buildAllPresets().find((p) => p.id === id)!,
+            defaultPresetId,
+            fallbackToDefault,
+          };
         }
 
         const nextName =
@@ -405,6 +482,13 @@ export const createPresetStore: CreatePresetStoreFn = (
         }
         const nextEnabled = input.enabled !== undefined ? input.enabled : existing.enabled;
 
+        if (existing.enabled && !nextEnabled) {
+          const enabledCount = all.filter((p) => p.enabled).length;
+          if (enabledCount <= 1) {
+            throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+          }
+        }
+
         const updated: ManagedPreset = {
           ...existing,
           name: nextName,
@@ -418,7 +502,11 @@ export const createPresetStore: CreatePresetStoreFn = (
 
         let fallbackToDefault = false;
         if (defaultPresetId === id && !nextEnabled) {
-          defaultPresetId = DEFAULT_FALLBACK_PRESET_ID;
+          const fallbackId = pickFallbackDefaultPresetId(all, id);
+          if (!fallbackId) {
+            throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+          }
+          defaultPresetId = fallbackId;
           fallbackToDefault = true;
         }
 
@@ -491,7 +579,8 @@ export const createPresetStore: CreatePresetStoreFn = (
     async remove(id: string): Promise<DeletePresetResponse> {
       return enqueue(async () => {
         await ensureInit();
-        const target = buildAllPresets().find((p) => p.id === id);
+        const all = buildAllPresets();
+        const target = all.find((p) => p.id === id);
         if (!target) {
           throw new ServerProtocolError('NOT_FOUND', `未找到预设: ${id}`);
         }
@@ -499,12 +588,23 @@ export const createPresetStore: CreatePresetStoreFn = (
           throw new ServerProtocolError('BUILTIN_PRESET_READONLY', '内置预设只读，禁止删除');
         }
 
+        if (target.enabled) {
+          const enabledCount = all.filter((p) => p.enabled).length;
+          if (enabledCount <= 1) {
+            throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+          }
+        }
+
         customPresets = customPresets.filter((p) => p.id !== id);
         orderIds = orderIds.filter((item) => item !== id);
 
         let fallbackToDefault = false;
         if (defaultPresetId === id) {
-          defaultPresetId = DEFAULT_FALLBACK_PRESET_ID;
+          const fallbackId = pickFallbackDefaultPresetId(all, id);
+          if (!fallbackId) {
+            throw new ServerProtocolError('BAD_REQUEST', '至少需要保留一个启用的玩法预设');
+          }
+          defaultPresetId = fallbackId;
           fallbackToDefault = true;
         }
 

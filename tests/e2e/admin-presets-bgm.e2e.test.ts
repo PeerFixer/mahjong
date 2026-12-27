@@ -115,6 +115,14 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     );
     expect(setDefRes.status).toBe(200);
 
+    // Disable a builtin preset to verify builtin disabled state persists across restart
+    const disableBuiltinRes = await fetch(`${server1.baseUrl}/api/admin/presets/henan_plain`, {
+      method: 'PATCH',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect(disableBuiltinRes.status).toBe(200);
+
     // Upload a BGM track & rename it
     const bgmBytes = Buffer.from('ID3_PERSISTENCE_AUDIO_PAYLOAD_1234567890');
     const form = new FormData();
@@ -160,11 +168,12 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     });
     handles.push(server2);
 
-    // Verify public endpoints reflect persisted presets, defaultPresetId, and BGM
+    // Verify public endpoints reflect persisted presets, defaultPresetId, disabled builtins, and BGM
     const pubPresets = (
       (await (await fetch(`${server2.baseUrl}/api/presets`)).json()) as ApiSuccess<PresetListPayload>
     ).data;
     expect(pubPresets.defaultPresetId).toBe(createdPreset.id);
+    expect(pubPresets.presets.some((p) => p.id === 'henan_plain')).toBe(false);
     const foundPreset = pubPresets.presets.find((p) => p.id === createdPreset.id);
     expect(foundPreset).toBeDefined();
     expect(foundPreset?.name).toBe('持久化测试预设');
@@ -317,7 +326,7 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     const reordered = ((await reorderRes.json()) as ApiSuccess<PresetListPayload>).data;
     expect(reordered.presets[0].id).toBe(dupPreset.id);
 
-    // Disabling default preset auto-falls back to henan_hun
+    // Disabling default preset auto-falls back to the first remaining enabled preset in order (henan_nowind)
     const disableDefRes = await fetch(`${srv.baseUrl}/api/admin/presets/${dupPreset.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -325,10 +334,10 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     });
     expect(disableDefRes.status).toBe(200);
     const disableData = ((await disableDefRes.json()) as ApiSuccess<UpdatePresetResponse>).data;
-    expect(disableData.defaultPresetId).toBe('henan_hun');
+    expect(disableData.defaultPresetId).toBe('henan_nowind');
     expect(disableData.fallbackToDefault).toBe(true);
 
-    // Re-enable, set default again, then delete -> auto-falls back to henan_hun
+    // Re-enable, set default again, then delete -> auto-falls back to first remaining enabled preset (henan_nowind)
     await fetch(`${srv.baseUrl}/api/admin/presets/${dupPreset.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -343,7 +352,7 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     expect(delDefRes.status).toBe(200);
     const delData = ((await delDefRes.json()) as ApiSuccess<DeletePresetResponse>).data;
     expect(delData.deletedId).toBe(dupPreset.id);
-    expect(delData.defaultPresetId).toBe('henan_hun');
+    expect(delData.defaultPresetId).toBe('henan_nowind');
     expect(delData.fallbackToDefault).toBe(true);
 
     // Running room MUST remain completely unaffected (still baseScore=3, enableXiaPao=false)
@@ -353,7 +362,7 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
     expect(nextGameState.payload.view.config.baseScore).toBe(3);
     expect(nextGameState.payload.view.config.enableXiaPao).toBe(false);
 
-    // Meanwhile, a brand new room picks up the fallback global default 'henan_hun'
+    // Meanwhile, a brand new room picks up the fallback global default 'henan_nowind'
     const host2 = await E2EWsClient.connect(srv.wsUrl);
     openClients.push(host2);
     host2.send({
@@ -361,7 +370,7 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
       payload: { playerToken: 'iso-host-2', nickname: '新房间房主' },
     });
     const joined2 = await host2.waitForType('room.joined');
-    expect(joined2.payload.roomState.selectedPresetId).toBe('henan_hun');
+    expect(joined2.payload.roomState.selectedPresetId).toBe('henan_nowind');
     expect(joined2.payload.roomState.config.baseScore).toBe(HENAN_HUN_PRESET.baseScore);
   });
 

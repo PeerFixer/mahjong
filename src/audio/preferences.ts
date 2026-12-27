@@ -3,7 +3,7 @@ import type { AudioPreferences, BgmPlayMode } from './types';
 export const AUDIO_PREFERENCES_STORAGE_KEY = 'mahjong.audio.preferences.v1';
 
 export const DEFAULT_AUDIO_PREFERENCES: AudioPreferences = Object.freeze({
-  bgmEnabled: true,
+  bgmEnabled: false,
   bgmMuted: false,
   bgmVolume: 0.45,
   bgmMode: 'sequence',

@@ -100,17 +100,25 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
     }
   };
 
+  const enabledCount = presets.filter((p) => p.enabled).length;
+
+  const getPresetDisplayName = useCallback(
+    (id: string) => presets.find((p) => p.id === id)?.name ?? id,
+    [presets],
+  );
+
   const handleToggleEnabled = async (preset: ManagedPreset) => {
-    if (preset.isBuiltin) return;
+    if (preset.enabled && enabledCount <= 1) return;
     setBusyId(preset.id);
     setMessage(null);
     try {
       const res = await updateAdminPreset(preset.id, { enabled: !preset.enabled });
       setDefaultPresetId(res.defaultPresetId);
+      const fallbackName = getPresetDisplayName(res.defaultPresetId);
       setMessage({
         type: 'ok',
         text: res.fallbackToDefault
-          ? `已停用「${preset.name}」，全站默认预设已自动回退至内置“郑州带混标准”`
+          ? `已停用「${preset.name}」，全站默认预设已自动回退至「${fallbackName}」`
           : `已${res.preset.enabled ? '启用' : '停用'}「${preset.name}」`,
       });
       await loadPresets();
@@ -132,10 +140,11 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
     try {
       const res = await deleteAdminPreset(preset.id);
       setDefaultPresetId(res.defaultPresetId);
+      const fallbackName = getPresetDisplayName(res.defaultPresetId);
       setMessage({
         type: 'ok',
         text: res.fallbackToDefault
-          ? `已删除「${preset.name}」，全站默认预设已自动回退至内置“郑州带混标准”`
+          ? `已删除「${preset.name}」，全站默认预设已自动回退至「${fallbackName}」`
           : `已删除自定义预设「${preset.name}」`,
       });
       await loadPresets();
@@ -208,10 +217,11 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
           config: { ...editor.config, presetId: 'custom' },
         });
         setDefaultPresetId(res.defaultPresetId);
+        const fallbackName = getPresetDisplayName(res.defaultPresetId);
         setMessage({
           type: 'ok',
           text: res.fallbackToDefault
-            ? `已保存「${res.preset.name}」，因停用默认预设已自动回退至内置标准`
+            ? `已保存「${res.preset.name}」，因停用默认预设已自动回退至「${fallbackName}」`
             : `已保存「${res.preset.name}」`,
         });
       }
@@ -232,7 +242,7 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
         <div>
           <h2 className="text-base font-bold text-amber-100">玩法预设管理</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            内置 5 个预设（3 河南 + 2 国标）受只读保护（可复制为新预设、设为全站默认）；后台变更仅影响新房或等待席重新选定的房间，不影响进行中的对局。
+            内置 5 个预设（3 河南 + 2 国标）受只读保护（可启用/停用、复制为新预设、设为全站默认）；后台变更仅影响新房或等待席重新选定的房间，不影响进行中的对局。
           </p>
         </div>
 
@@ -281,13 +291,16 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
           {presets.map((preset, index) => {
             const isDefault = preset.id === defaultPresetId;
             const isRowBusy = busyId === preset.id;
+            const isLastEnabled = preset.enabled && enabledCount <= 1;
             return (
               <div
                 key={preset.id}
                 className={`p-4 rounded-xl border flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition ${
-                  isDefault
-                    ? 'bg-emerald-950/60 border-amber-400/60'
-                    : 'bg-slate-900/75 border-slate-800'
+                  !preset.enabled
+                    ? 'bg-slate-900/45 border-slate-800/70 opacity-65'
+                    : isDefault
+                      ? 'bg-emerald-950/60 border-amber-400/60'
+                      : 'bg-slate-900/75 border-slate-800'
                 }`}
               >
                 <div className="space-y-1.5 min-w-0 flex-1">
@@ -369,12 +382,27 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
                     <button
                       type="button"
                       disabled={isRowBusy || !preset.enabled}
+                      title={!preset.enabled ? '已停用的预设不能设为默认' : undefined}
                       onClick={() => void handleSetDefault(preset)}
-                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-35 border border-amber-400/50 text-amber-200 text-xs font-semibold cursor-pointer transition"
+                      className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 disabled:opacity-35 disabled:cursor-not-allowed border border-amber-400/50 text-amber-200 text-xs font-semibold cursor-pointer transition"
                     >
                       设为默认
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    disabled={isRowBusy || isLastEnabled}
+                    title={isLastEnabled ? '至少保留一个启用预设' : undefined}
+                    onClick={() => void handleToggleEnabled(preset)}
+                    className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                      preset.enabled
+                        ? 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer'
+                        : 'bg-emerald-600/25 hover:bg-emerald-600/40 border-emerald-500/50 text-emerald-200 disabled:opacity-35 cursor-pointer'
+                    }`}
+                  >
+                    {preset.enabled ? '停用' : '启用'}
+                  </button>
 
                   <button
                     type="button"
@@ -420,18 +448,6 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
                         className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold cursor-pointer"
                       >
                         编辑
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isRowBusy}
-                        onClick={() => void handleToggleEnabled(preset)}
-                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                          preset.enabled
-                            ? 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'
-                            : 'bg-emerald-600/25 hover:bg-emerald-600/40 border-emerald-500/50 text-emerald-200'
-                        }`}
-                      >
-                        {preset.enabled ? '停用' : '启用'}
                       </button>
                       <button
                         type="button"

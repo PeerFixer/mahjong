@@ -80,6 +80,11 @@ describe('audio/preferences', () => {
     expect(loadAudioPreferences(storage)).toEqual(prefs);
   });
 
+  it('defaults to BGM disabled and SFX enabled', () => {
+    expect(DEFAULT_AUDIO_PREFERENCES.bgmEnabled).toBe(false);
+    expect(DEFAULT_AUDIO_PREFERENCES.sfxEnabled).toBe(true);
+  });
+
   it('falls back to defaults when storage is null, empty, or contains corrupted JSON', () => {
     expect(loadAudioPreferences(null)).toEqual(DEFAULT_AUDIO_PREFERENCES);
 

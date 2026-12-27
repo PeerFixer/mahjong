@@ -267,7 +267,7 @@ function computeMcrShantenNumber(
   }
 
   if (meldCount <= 1) {
-    const knitted = computeKnittedStraightShanten(counts, totalTiles, meldCount);
+    const knitted = computeKnittedStraightShanten(counts, totalTiles, meldCount, best);
     if (knitted < best) {
       best = knitted;
     }

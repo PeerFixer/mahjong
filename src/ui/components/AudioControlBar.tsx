@@ -15,9 +15,46 @@ export interface TableMusicControlsProps {
   onToggleBgmPlay: () => void;
   onNextBgm: () => void;
   onSeekBgm: (timeSeconds: number) => void;
+  onToggleBgmMute: () => void;
+  onChangeBgmVolume: (volume: number) => void;
 }
 
 const EQ_BAR_HEIGHTS = [8, 12, 16, 11, 7] as const;
+
+const SpeakerIcon: React.FC<{ volume: number; muted: boolean; className?: string }> = ({
+  volume,
+  muted,
+  className = 'w-4 h-4',
+}) => {
+  const isMuted = muted || volume <= 0;
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" stroke="none" />
+      {isMuted ? (
+        <>
+          <line x1="22" y1="9" x2="16" y2="15" />
+          <line x1="16" y1="9" x2="22" y2="15" />
+        </>
+      ) : volume < 0.5 ? (
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      ) : (
+        <>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </>
+      )}
+    </svg>
+  );
+};
 
 export const TableMusicControls: React.FC<TableMusicControlsProps> = ({
   bgm,
@@ -25,18 +62,27 @@ export const TableMusicControls: React.FC<TableMusicControlsProps> = ({
   onToggleBgmPlay,
   onNextBgm,
   onSeekBgm,
+  onToggleBgmMute,
+  onChangeBgmVolume,
 }) => {
   const disabled = !bgm.hasTracks;
   const trackTitle = bgm.currentTrack?.title ?? '暂无背景音乐';
   const duration = bgm.duration > 0 ? bgm.duration : 0;
 
   const barRef = useRef<HTMLDivElement | null>(null);
+  const volumeBarRef = useRef<HTMLDivElement | null>(null);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  const [scrubVolume, setScrubVolume] = useState<number | null>(null);
 
   const displayedTime = scrubTime !== null ? scrubTime : bgm.currentTime;
   const clampedTime = duration > 0 ? Math.min(duration, Math.max(0, displayedTime)) : 0;
   const progressPct = duration > 0 ? (clampedTime / duration) * 100 : 0;
   const remainingTime = duration > 0 ? Math.max(0, duration - clampedTime) : 0;
+
+  const displayedVolume = scrubVolume !== null ? scrubVolume : bgm.muted ? 0 : bgm.volume;
+  const clampedVolume = Math.min(1, Math.max(0, displayedVolume));
+  const volumePct = Math.round(clampedVolume * 100);
 
   const computeTimeFromClientX = (clientX: number): number | null => {
     const el = barRef.current;
@@ -45,6 +91,66 @@ export const TableMusicControls: React.FC<TableMusicControlsProps> = ({
     if (rect.width <= 0) return null;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     return ratio * duration;
+  };
+
+  const computeVolumeFromClientX = (clientX: number): number | null => {
+    const el = volumeBarRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return null;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  };
+
+  const applyVolume = (next: number) => {
+    if (bgm.muted && next > 0) {
+      onToggleBgmMute();
+    }
+    onChangeBgmVolume(next);
+  };
+
+  const handleVolumePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const next = computeVolumeFromClientX(e.clientX);
+    if (next !== null) {
+      setScrubVolume(next);
+      applyVolume(next);
+    }
+  };
+
+  const handleVolumePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrubVolume === null) return;
+    const next = computeVolumeFromClientX(e.clientX);
+    if (next !== null) {
+      setScrubVolume(next);
+      applyVolume(next);
+    }
+  };
+
+  const handleVolumePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrubVolume === null) return;
+    const next = computeVolumeFromClientX(e.clientX) ?? scrubVolume;
+    setScrubVolume(null);
+    applyVolume(next);
+  };
+
+  const handleVolumeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      applyVolume(Math.max(0, Math.round((clampedVolume - 0.05) * 100) / 100));
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      applyVolume(Math.min(1, Math.round((clampedVolume + 0.05) * 100) / 100));
+    }
+  };
+
+  const handleMuteClick = () => {
+    if (disabled) return;
+    if (bgm.muted && bgm.volume <= 0) {
+      onChangeBgmVolume(0.45);
+    }
+    onToggleBgmMute();
   };
 
   const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -143,68 +249,132 @@ export const TableMusicControls: React.FC<TableMusicControlsProps> = ({
         </span>
       </div>
 
-      {/* Row 3: Prev / Play-Pause / Next */}
-      <div className="flex items-center justify-center gap-5 pt-0.5">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onPrevBgm}
-          aria-label="上一首"
-          title={disabled ? '暂无背景音乐' : '上一首'}
-          className={`w-8 h-7 rounded-lg flex items-center justify-center transition ${
-            disabled
-              ? 'text-neutral-600 cursor-not-allowed'
-              : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/8 active:scale-95 cursor-pointer'
-          }`}
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
-            <path d="M11.2 6.8c.53-.34 1.2.04 1.2.67v9.06c0 .63-.67 1.01-1.2.67L4.4 12.67a.8.8 0 0 1 0-1.34l6.8-4.53Z" />
-            <path d="M19.2 6.8c.53-.34 1.2.04 1.2.67v9.06c0 .63-.67 1.01-1.2.67l-6.8-4.53a.8.8 0 0 1 0-1.34l6.8-4.53Z" />
-          </svg>
-        </button>
+      {/* Row 3: Prev / Play-Pause / Next + Volume Toggle */}
+      <div className="flex items-center justify-between pt-0.5">
+        <div className="w-7 shrink-0" aria-hidden="true" />
+
+        <div className="flex items-center justify-center gap-4">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onPrevBgm}
+            aria-label="上一首"
+            title={disabled ? '暂无背景音乐' : '上一首'}
+            className={`w-8 h-7 rounded-lg flex items-center justify-center transition ${
+              disabled
+                ? 'text-neutral-600 cursor-not-allowed'
+                : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/8 active:scale-95 cursor-pointer'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
+              <path d="M11.2 6.8c.53-.34 1.2.04 1.2.67v9.06c0 .63-.67 1.01-1.2.67L4.4 12.67a.8.8 0 0 1 0-1.34l6.8-4.53Z" />
+              <path d="M19.2 6.8c.53-.34 1.2.04 1.2.67v9.06c0 .63-.67 1.01-1.2.67l-6.8-4.53a.8.8 0 0 1 0-1.34l6.8-4.53Z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onToggleBgmPlay}
+            aria-label={bgm.isPlaying ? '暂停背景音乐' : '播放背景音乐'}
+            title={disabled ? '暂无背景音乐' : bgm.isPlaying ? '暂停' : '播放'}
+            className={`w-9 h-7 rounded-lg flex items-center justify-center transition ${
+              disabled
+                ? 'text-neutral-600 cursor-not-allowed'
+                : 'text-neutral-100 hover:text-white hover:bg-white/10 active:scale-95 cursor-pointer'
+            }`}
+          >
+            {bgm.isPlaying ? (
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
+                <rect x="6" y="4.5" width="4.2" height="15" rx="1.4" />
+                <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
+                <path d="M7.6 5.45c0-.66.72-1.07 1.29-.73l10.2 6.05a.85.85 0 0 1 0 1.46l-10.2 6.05c-.57.34-1.29-.07-1.29-.73V5.45Z" />
+              </svg>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onNextBgm}
+            aria-label="下一首"
+            title={disabled ? '暂无背景音乐' : '下一首'}
+            className={`w-8 h-7 rounded-lg flex items-center justify-center transition ${
+              disabled
+                ? 'text-neutral-600 cursor-not-allowed'
+                : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/8 active:scale-95 cursor-pointer'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
+              <path d="M4.8 6.8c-.53-.34-1.2.04-1.2.67v9.06c0 .63.67 1.01 1.2.67l6.8-4.53a.8.8 0 0 0 0-1.34L4.8 6.8Z" />
+              <path d="M12.8 6.8c-.53-.34-1.2.04-1.2.67v9.06c0 .63.67 1.01 1.2.67l6.8-4.53a.8.8 0 0 0 0-1.34L12.8 6.8Z" />
+            </svg>
+          </button>
+        </div>
 
         <button
           type="button"
           disabled={disabled}
-          onClick={onToggleBgmPlay}
-          aria-label={bgm.isPlaying ? '暂停背景音乐' : '播放背景音乐'}
-          title={disabled ? '暂无背景音乐' : bgm.isPlaying ? '暂停' : '播放'}
-          className={`w-9 h-7 rounded-lg flex items-center justify-center transition ${
+          onClick={() => setVolumeOpen((v) => !v)}
+          aria-label="调节背景音乐音量"
+          aria-expanded={volumeOpen && !disabled}
+          title={disabled ? '暂无背景音乐' : volumeOpen ? '收起音量调节' : '调节音量'}
+          className={`w-7 h-7 shrink-0 rounded-lg flex items-center justify-center transition ${
             disabled
               ? 'text-neutral-600 cursor-not-allowed'
-              : 'text-neutral-100 hover:text-white hover:bg-white/10 active:scale-95 cursor-pointer'
+              : volumeOpen
+                ? 'text-neutral-100 bg-white/12 hover:bg-white/15 active:scale-95 cursor-pointer'
+                : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/8 active:scale-95 cursor-pointer'
           }`}
         >
-          {bgm.isPlaying ? (
-            <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
-              <rect x="6" y="4.5" width="4.2" height="15" rx="1.4" />
-              <rect x="13.8" y="4.5" width="4.2" height="15" rx="1.4" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
-              <path d="M7.6 5.45c0-.66.72-1.07 1.29-.73l10.2 6.05a.85.85 0 0 1 0 1.46l-10.2 6.05c-.57.34-1.29-.07-1.29-.73V5.45Z" />
-            </svg>
-          )}
-        </button>
-
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onNextBgm}
-          aria-label="下一首"
-          title={disabled ? '暂无背景音乐' : '下一首'}
-          className={`w-8 h-7 rounded-lg flex items-center justify-center transition ${
-            disabled
-              ? 'text-neutral-600 cursor-not-allowed'
-              : 'text-neutral-400 hover:text-neutral-100 hover:bg-white/8 active:scale-95 cursor-pointer'
-          }`}
-        >
-          <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5" aria-hidden="true">
-            <path d="M4.8 6.8c-.53-.34-1.2.04-1.2.67v9.06c0 .63.67 1.01 1.2.67l6.8-4.53a.8.8 0 0 0 0-1.34L4.8 6.8Z" />
-            <path d="M12.8 6.8c-.53-.34-1.2.04-1.2.67v9.06c0 .63.67 1.01 1.2.67l6.8-4.53a.8.8 0 0 0 0-1.34L12.8 6.8Z" />
-          </svg>
+          <SpeakerIcon volume={clampedVolume} muted={bgm.muted} className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Row 4 (Expandable): Inline Volume Control */}
+      {volumeOpen && !disabled && (
+        <div className="pt-2 border-t border-white/10 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleMuteClick}
+            aria-label={bgm.muted || clampedVolume <= 0 ? '取消静音' : '静音'}
+            title={bgm.muted || clampedVolume <= 0 ? '取消静音' : '静音'}
+            className="w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-neutral-300 hover:text-neutral-100 hover:bg-white/10 active:scale-95 cursor-pointer transition"
+          >
+            <SpeakerIcon volume={clampedVolume} muted={bgm.muted} className="w-3.5 h-3.5" />
+          </button>
+
+          <div
+            ref={volumeBarRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="背景音乐音量"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={volumePct}
+            onPointerDown={handleVolumePointerDown}
+            onPointerMove={handleVolumePointerMove}
+            onPointerUp={handleVolumePointerUp}
+            onPointerCancel={() => setScrubVolume(null)}
+            onKeyDown={handleVolumeKeyDown}
+            className="group relative flex-1 h-4 flex items-center touch-none cursor-pointer focus:outline-none"
+          >
+            <div className="w-full h-1.5 group-hover:h-2 transition-all rounded-full bg-white/15 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-neutral-300 group-hover:bg-neutral-100 transition-[background-color]"
+                style={{ width: `${volumePct}%` }}
+              />
+            </div>
+          </div>
+
+          <span className="text-[11px] font-medium tabular-nums text-neutral-400 min-w-[30px] text-right">
+            {volumePct}%
+          </span>
+        </div>
+      )}
     </div>
   );
 };

@@ -306,12 +306,88 @@ describe('PresetStore', () => {
       'mcr_casual',
     ]);
 
-    // Deleting default preset falls back to henan_hun
+    // Deleting default preset falls back to the first remaining enabled preset in order
     const delRes = await reloadedStore.remove(created.id);
     expect(delRes.deletedId).toBe(created.id);
-    expect(delRes.defaultPresetId).toBe('henan_hun');
+    expect(delRes.defaultPresetId).toBe('henan_nowind');
     expect(delRes.fallbackToDefault).toBe(true);
     expect(await reloadedStore.getById(created.id)).toBeNull();
+  });
+
+  it('supports toggling builtin presets, persists disabledBuiltinIds across restart, enforces at-least-one-enabled, and falls back default by order', async () => {
+    const store = createPresetStore({ presetsFile });
+    await store.init();
+
+    // Modifying builtin name/description/config is still forbidden even when enabled is also passed
+    await expectProtocolError(
+      store.update('henan_hun', { name: '改名', enabled: false }),
+      'BUILTIN_PRESET_READONLY',
+    );
+    await expectProtocolError(
+      store.update('henan_hun', { description: '改说明' }),
+      'BUILTIN_PRESET_READONLY',
+    );
+    await expectProtocolError(
+      store.update('mcr_standard', { config: { ...MCR_STANDARD_PRESET, minFan: 4 } }),
+      'BUILTIN_PRESET_READONLY',
+    );
+
+    // Disabling current default builtin preset (henan_hun) falls back to next enabled in order (henan_plain)
+    const disableDefaultRes = await store.update('henan_hun', { enabled: false });
+    expect(disableDefaultRes.preset.enabled).toBe(false);
+    expect(disableDefaultRes.fallbackToDefault).toBe(true);
+    expect(disableDefaultRes.defaultPresetId).toBe('henan_plain');
+    expect((await store.getDefaultPreset()).id).toBe('henan_plain');
+
+    // Disabled builtin preset is excluded from listPublic and cannot be set as default
+    const pub1 = await store.listPublic();
+    expect(pub1.defaultPresetId).toBe('henan_plain');
+    expect(pub1.presets.map((p) => p.id)).toEqual([
+      'henan_plain',
+      'henan_nowind',
+      'mcr_standard',
+      'mcr_casual',
+    ]);
+    await expectProtocolError(store.setDefault('henan_hun'), 'PRESET_DISABLED');
+
+    // Disable 3 more presets so only mcr_casual remains enabled
+    await store.update('henan_nowind', { enabled: false });
+    await store.update('mcr_standard', { enabled: false });
+    const disablePlainRes = await store.update('henan_plain', { enabled: false });
+    expect(disablePlainRes.fallbackToDefault).toBe(true);
+    expect(disablePlainRes.defaultPresetId).toBe('mcr_casual');
+
+    // Disabling the last remaining enabled preset is rejected
+    await expectProtocolError(store.update('mcr_casual', { enabled: false }), 'BAD_REQUEST');
+
+    // Restart persistence preserves disabledBuiltinIds and fallback defaultPresetId
+    const reloaded = createPresetStore({ presetsFile });
+    await reloaded.init();
+    const reloadedPublic = await reloaded.listPublic();
+    expect(reloadedPublic.defaultPresetId).toBe('mcr_casual');
+    expect(reloadedPublic.presets.map((p) => p.id)).toEqual(['mcr_casual']);
+
+    const reloadedAll = await reloaded.listAll();
+    expect(reloadedAll.presets.find((p) => p.id === 'henan_hun')?.enabled).toBe(false);
+    expect(reloadedAll.presets.find((p) => p.id === 'mcr_casual')?.enabled).toBe(true);
+
+    // Re-enabling a builtin preset restores visibility and allows setting as default
+    const reEnableRes = await reloaded.update('henan_hun', { enabled: true });
+    expect(reEnableRes.preset.enabled).toBe(true);
+    expect(reEnableRes.fallbackToDefault).toBe(false);
+    await reloaded.setDefault('henan_hun');
+    expect((await reloaded.getDefaultPreset()).id).toBe('henan_hun');
+
+    // Backward compatibility: loading legacy presets.json without disabledBuiltinIds enables all builtins
+    await writeJsonFileAtomic(presetsFile, {
+      version: 1,
+      defaultPresetId: 'henan_hun',
+      orderIds: ['henan_hun', 'henan_plain', 'henan_nowind', 'mcr_standard', 'mcr_casual'],
+      customPresets: [],
+    });
+    const legacyStore = createPresetStore({ presetsFile });
+    await legacyStore.init();
+    expect((await legacyStore.listAll()).presets.every((p) => p.enabled)).toBe(true);
   });
 });
 
