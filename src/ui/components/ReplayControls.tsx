@@ -147,9 +147,11 @@ export const ReplayControls: React.FC<ReplayControlsProps> = ({
                 ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
                 : kf.kind === 'kong'
                   ? 'border-amber-500/60 bg-amber-500/20 text-amber-200'
-                  : kf.kind === 'draw'
-                    ? 'border-slate-500/60 bg-slate-700/50 text-slate-200'
-                    : 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200';
+                  : kf.kind === 'chi'
+                    ? 'border-sky-500/60 bg-sky-500/20 text-sky-200'
+                    : kf.kind === 'draw'
+                      ? 'border-slate-500/60 bg-slate-700/50 text-slate-200'
+                      : 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200';
             return (
               <button
                 key={`${kf.eventIndex}-${idx}`}

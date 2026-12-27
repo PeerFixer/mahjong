@@ -130,6 +130,7 @@ const ALL_CUES: readonly AudioCueEvent[] = [
   { kind: 'meld_kong', seat: 2, kongType: 'added_kong' },
   { kind: 'meld_kong', seat: 2, kongType: 'concealed_kong' },
   { kind: 'meld_chi', seat: 3 },
+  { kind: 'flower_replace', seat: 0, count: 1 },
   { kind: 'turn_attention', reason: 'my_turn' },
   { kind: 'turn_attention', reason: 'claim_available' },
   { kind: 'round_hu', winType: 'self_draw', isFourHun: false, winnerSeats: [0] },
@@ -216,6 +217,50 @@ describe('audio/sfx-synth', () => {
       },
     });
     expect(() => throwingSfx.playCue({ kind: 'round_deal' })).not.toThrow();
+  });
+
+  it('synthesizes crisp wind-chime harmonics for flower_replace scaled by count and ascending notes for meld_chi', () => {
+    const harness = createMockAudioContext('running');
+    const sfx = createSfxController({
+      enabled: true,
+      volume: 0.75,
+      createAudioContext: () => harness.ctx,
+    });
+
+    // Single flower -> 1 chime strike (fundamental + 2x harmonic overtone = 2 oscillators)
+    sfx.playCue({ kind: 'flower_replace', seat: 0, count: 1 });
+    expect(harness.oscillators.length).toBe(2);
+    expect(harness.oscillators[0].type).toBe('sine');
+    expect(harness.oscillators[1].type).toBe('triangle');
+    expect(harness.oscillators[1].freqCalls[0]?.[1]).toBeCloseTo(
+      (harness.oscillators[0].freqCalls[0]?.[1] ?? 0) * 2,
+      2,
+    );
+
+    // 2 flowers -> 2 cascading strikes (4 oscillators)
+    const beforeTwo = harness.oscillators.length;
+    sfx.playCue({ kind: 'flower_replace', seat: 1, count: 2 });
+    expect(harness.oscillators.length - beforeTwo).toBe(4);
+
+    // 5 flowers -> capped at 3 cascading strikes (6 oscillators)
+    const beforeFive = harness.oscillators.length;
+    sfx.playCue({ kind: 'flower_replace', seat: 2, count: 5 });
+    expect(harness.oscillators.length - beforeFive).toBe(6);
+
+    // Defensive count <= 0 -> falls back to 1 strike (2 oscillators)
+    const beforeZero = harness.oscillators.length;
+    sfx.playCue({ kind: 'flower_replace', seat: 3, count: 0 });
+    expect(harness.oscillators.length - beforeZero).toBe(2);
+
+    // meld_chi -> 3 ascending sine tones
+    const beforeChi = harness.oscillators.length;
+    sfx.playCue({ kind: 'meld_chi', seat: 1 });
+    const chiOscs = harness.oscillators.slice(beforeChi);
+    expect(chiOscs.length).toBe(3);
+    expect(chiOscs.every((o) => o.type === 'sine')).toBe(true);
+    const chiFreqs = chiOscs.map((o) => o.freqCalls[0]?.[1] ?? 0);
+    expect(chiFreqs[0]).toBeLessThan(chiFreqs[1]);
+    expect(chiFreqs[1]).toBeLessThan(chiFreqs[2]);
   });
 
   it('closes AudioContext on dispose and ignores subsequent cues', () => {

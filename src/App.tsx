@@ -331,6 +331,14 @@ export const App: React.FC = () => {
           roundIndex={view.roundIndex}
           settlement={view.settlement}
           hunKind={view.hunKind}
+          config={view.config}
+          prevalentWind={view.prevalentWind}
+          seatWinds={[
+            view.players[0].wind,
+            view.players[1].wind,
+            view.players[2].wind,
+            view.players[3].wind,
+          ]}
           matchSummary={matchSummary}
           latestReplay={latestReplay}
           seatNames={seatNames}

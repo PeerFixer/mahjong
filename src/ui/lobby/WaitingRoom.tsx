@@ -5,6 +5,7 @@ import type { AudioManagerSnapshot } from '../../audio/types';
 import type { RemoteSessionError } from '../../session';
 import { AudioControlBar } from '../components/AudioControlBar';
 import { RuleConfigEditor } from '../components/RuleConfigEditor';
+import { formatRuleSummary, getRuleConfigTags } from '../utils/format';
 
 export interface WaitingRoomProps {
   roomState: RoomStateView;
@@ -289,41 +290,133 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
             </span>
           </div>
 
-          {isHost && publicPresets && publicPresets.presets.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {publicPresets.presets.map((preset) => {
-                const isSelected = roomState.selectedPresetId === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => handleSelectPreset(preset.id)}
-                    className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
-                      isSelected
-                        ? 'bg-emerald-900/55 border-amber-400 ring-2 ring-amber-400/30'
-                        : 'bg-slate-900/70 border-slate-700/80 hover:border-emerald-500/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-sm text-white truncate">
-                        {preset.name}
+          {isHost && publicPresets && publicPresets.presets.length > 0 && (() => {
+            const henanPresets = publicPresets.presets.filter(
+              (p) => p.config.ruleSetId === 'henan',
+            );
+            const mcrPresets = publicPresets.presets.filter(
+              (p) => p.config.ruleSetId === 'mcr',
+            );
+            return (
+              <div className="space-y-3.5">
+                {henanPresets.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold">
+                        河南麻将
                       </span>
-                      {isSelected && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold shrink-0">
-                          已选
-                        </span>
-                      )}
+                      <span className="text-[11px] text-slate-400">
+                        带混儿 / 推倒胡 / 下跑与杠分
+                      </span>
                     </div>
-                    {preset.description && (
-                      <p className="text-[11px] text-slate-300/85 mt-1 line-clamp-2">
-                        {preset.description}
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {henanPresets.map((preset) => {
+                        const isSelected = roomState.selectedPresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSelectPreset(preset.id)}
+                            className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-900/55 border-amber-400 ring-2 ring-amber-400/30'
+                                : 'bg-slate-900/70 border-slate-700/80 hover:border-emerald-500/60'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-sm text-white truncate">
+                                {preset.name}
+                              </span>
+                              {isSelected && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold shrink-0">
+                                  已选
+                                </span>
+                              )}
+                            </div>
+                            {preset.description && (
+                              <p className="text-[11px] text-slate-300/85 mt-1 line-clamp-2">
+                                {preset.description}
+                              </p>
+                            )}
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {getRuleConfigTags(preset.config)
+                                .slice(0, 3)
+                                .map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {mcrPresets.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[11px] font-bold">
+                        国标麻将 (MCR 1998)
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        144 张带花 · 81 番种 · 允许吃牌 · 8 分底严格轮庄
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {mcrPresets.map((preset) => {
+                        const isSelected = roomState.selectedPresetId === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSelectPreset(preset.id)}
+                            className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-sky-950/65 border-amber-400 ring-2 ring-amber-400/30'
+                                : 'bg-slate-900/70 border-slate-700/80 hover:border-sky-500/60'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-sm text-white truncate">
+                                {preset.name}
+                              </span>
+                              {isSelected && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-bold shrink-0">
+                                  已选
+                                </span>
+                              )}
+                            </div>
+                            {preset.description && (
+                              <p className="text-[11px] text-slate-300/85 mt-1 line-clamp-2">
+                                {preset.description}
+                              </p>
+                            )}
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {getRuleConfigTags(preset.config)
+                                .slice(0, 4)
+                                .map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="text-[10px] px-1.5 py-0.5 rounded bg-sky-950/80 text-sky-200 border border-sky-800/70"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <RuleConfigEditor
             config={roomState.config}
@@ -337,14 +430,7 @@ export const WaitingRoom: React.FC<WaitingRoomProps> = ({
           <div className="text-xs text-slate-300">
             规则摘要：
             <span className="text-amber-200 font-medium">
-              {roomState.config.includeHonors ? '136张带风' : '108张无风'} ·{' '}
-              {roomState.config.enableHun ? '带混儿' : '纯素无混'} ·{' '}
-              {roomState.config.winMode === 'self_draw_only' ? '仅自摸' : '可点炮'} ·{' '}
-              {roomState.config.enableXiaPao ? '开局下跑' : '无下跑'} · 底分{' '}
-              {roomState.config.baseScore} ·{' '}
-              {roomState.config.matchMode === 'fixed'
-                ? `定局 ${roomState.config.totalRounds} 局`
-                : '自由局'}
+              {formatRuleSummary(roomState.config)}
             </span>
           </div>
 

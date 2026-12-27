@@ -406,8 +406,35 @@ export function createSfxController(
         break;
       }
 
-      case 'flower_replace':
+      case 'flower_replace': {
+        // Crisp wind-chime shimmer with bright harmonic overtones
+        const chimeNotes = [1318.51, 1567.98, 2093.0];
+        const repeats = Math.max(
+          1,
+          Math.min(chimeNotes.length, Math.floor(cue.count || 1)),
+        );
+        for (let idx = 0; idx < repeats; idx++) {
+          const fundamental = chimeNotes[idx];
+          const offset = idx * 0.065;
+          scheduleTone(audioCtx, dest, now, volume, {
+            type: 'sine',
+            freq: fundamental,
+            startOffset: offset,
+            duration: 0.22,
+            peakGain: 0.18,
+            attack: 0.004,
+          });
+          scheduleTone(audioCtx, dest, now, volume, {
+            type: 'triangle',
+            freq: fundamental * 2,
+            startOffset: offset,
+            duration: 0.11,
+            peakGain: 0.07,
+            attack: 0.002,
+          });
+        }
         break;
+      }
 
       default: {
         const _exhaustive: never = cue;

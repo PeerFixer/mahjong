@@ -14,8 +14,8 @@ import {
   type TileId,
   type Wind,
 } from '../core';
-import { createHuEvaluator, type HuEvaluator } from '../algo';
-import { HenanRuleSet, McrRuleSetStub, RuleSetRegistry, type RuleSet } from '../rules';
+import { createHuEvaluator, createMcrHuEvaluator, type HuEvaluator } from '../algo';
+import { HenanRuleSet, McrRuleSet, RuleSetRegistry, type RuleSet } from '../rules';
 import {
   applyAction,
   buildReplayRecord,
@@ -24,7 +24,7 @@ import {
   projectPlayerView,
   ReplayPlayer,
 } from '../engine';
-import { BasicAIPlayer } from '../ai';
+import { BasicAIPlayer, McrAIPlayer, type AIPlayer } from '../ai';
 import type {
   GameSession,
   GameSessionSnapshot,
@@ -111,12 +111,13 @@ function updateMatchSummaryWithSettlement(
 
 export class LocalGameSession implements GameSession {
   private readonly huEvaluator: HuEvaluator;
+  private readonly mcrHuEvaluator: HuEvaluator;
   private readonly registry: RuleSetRegistry;
   private readonly delayRange: readonly [number, number];
   private readonly customPlayerNames?: readonly [string, string, string, string];
   private readonly listeners = new Set<SessionListener>();
 
-  private aiPlayers: readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer];
+  private aiPlayers: readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer];
   private humanSeat: SeatIndex = 0;
   private godMode = false;
   private baseSeed = 1;
@@ -141,13 +142,14 @@ export class LocalGameSession implements GameSession {
 
   constructor(options?: LocalGameSessionOptions) {
     this.huEvaluator = createHuEvaluator();
+    this.mcrHuEvaluator = createMcrHuEvaluator();
     this.registry = new RuleSetRegistry();
     this.registry.register(new HenanRuleSet(this.huEvaluator));
-    this.registry.register(new McrRuleSetStub(this.huEvaluator));
+    this.registry.register(new McrRuleSet({ huEvaluator: this.mcrHuEvaluator }));
 
     this.delayRange = normalizeDelayRange(options?.aiDelayMs);
     this.customPlayerNames = options?.playerNames;
-    this.aiPlayers = this.createAiPlayers(1);
+    this.aiPlayers = this.createAiPlayers(1, 'henan');
 
     this.snapshot = {
       view: null,
@@ -344,15 +346,22 @@ export class LocalGameSession implements GameSession {
 
   private createAiPlayers(
     roundSeed: number,
-  ): readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer] {
+    ruleSetId: RuleConfig['ruleSetId'],
+  ): readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer] {
     return [0, 1, 2, 3].map((seat) => {
       const s = seat as SeatIndex;
+      if (ruleSetId === 'mcr') {
+        return new McrAIPlayer(this.mcrHuEvaluator, {
+          id: `mcr-ai-seat-${s}`,
+          name: this.getPlayerName(s),
+        });
+      }
       return new BasicAIPlayer(this.huEvaluator, {
         id: `ai-seat-${s}`,
         name: this.getPlayerName(s),
         seed: (roundSeed + (s + 1) * 997) >>> 0,
       });
-    }) as unknown as readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer];
+    }) as unknown as readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer];
   }
 
   private startRoundInternal(params: {
@@ -364,7 +373,7 @@ export class LocalGameSession implements GameSession {
     readonly initialScores: readonly [number, number, number, number];
   }): void {
     const ruleSet = this.activeRuleSet!;
-    this.aiPlayers = this.createAiPlayers(params.seed);
+    this.aiPlayers = this.createAiPlayers(params.seed, params.config.ruleSetId);
 
     const initialized = initRound(params, ruleSet);
     this.gameState = initialized.state;

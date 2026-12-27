@@ -4,6 +4,8 @@ import {
   HENAN_HUN_PRESET,
   HENAN_NOWIND_PRESET,
   HENAN_PLAIN_PRESET,
+  MCR_CASUAL_PRESET,
+  MCR_STANDARD_PRESET,
   type Action,
   type GameEvent,
   type PlayerView,
@@ -65,12 +67,34 @@ function createMockPresetStore(overrides?: {
       updatedAt: now,
     },
     {
+      id: 'mcr_standard',
+      name: BUILTIN_PRESETS[3].name,
+      description: BUILTIN_PRESETS[3].description,
+      isBuiltin: true,
+      enabled: true,
+      order: 3,
+      config: MCR_STANDARD_PRESET,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: 'mcr_casual',
+      name: BUILTIN_PRESETS[4].name,
+      description: BUILTIN_PRESETS[4].description,
+      isBuiltin: true,
+      enabled: true,
+      order: 4,
+      config: MCR_CASUAL_PRESET,
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
       id: 'custom_disabled',
       name: 'Disabled Custom',
       description: 'Disabled',
       isBuiltin: false,
       enabled: false,
-      order: 3,
+      order: 5,
       config: { ...HENAN_PLAIN_PRESET, presetId: 'custom' },
       createdAt: now,
       updatedAt: now,
@@ -584,6 +608,150 @@ describe('RoomManager & RoomInstance', () => {
     };
     const cuesForBystander = projectAudioCues(dummyEvents, bystanderView, 1);
     expect(cuesForBystander.some((c) => c.kind === 'turn_attention')).toBe(false);
+  });
+
+  it('aggregates consecutive flower_replaced events per seat into redacted flower_replace cues without leaking tile IDs', () => {
+    const flowerEvents: GameEvent[] = [
+      { seq: 1, type: 'tiles_dealt', hands: [[], [], [], []], remainingWallCount: 91 },
+      {
+        seq: 2,
+        type: 'flower_replaced',
+        seat: 0,
+        flowerTile: 136,
+        replacementTile: 12,
+        remainingWallCount: 90,
+        isInitial: true,
+      },
+      {
+        seq: 3,
+        type: 'flower_replaced',
+        seat: 0,
+        flowerTile: 137,
+        replacementTile: 45,
+        remainingWallCount: 89,
+        isInitial: true,
+      },
+      {
+        seq: 4,
+        type: 'flower_replaced',
+        seat: 1,
+        flowerTile: 138,
+        replacementTile: 66,
+        remainingWallCount: 88,
+        isInitial: true,
+      },
+      {
+        seq: 5,
+        type: 'flower_replaced',
+        seat: 3,
+        flowerTile: 139,
+        replacementTile: null,
+        remainingWallCount: 0,
+        isInitial: false,
+      },
+    ];
+
+    const view = {
+      viewerSeat: 2 as SeatIndex,
+      godMode: false,
+      roundIndex: 1,
+      config: MCR_STANDARD_PRESET,
+      phase: 'playing_turn' as const,
+      dealerSeat: 0 as SeatIndex,
+      prevalentWind: 'east' as const,
+      turnSeat: 0 as SeatIndex,
+      remainingWallCount: 88,
+      hunIndicator: null,
+      hunKind: null,
+      players: [] as unknown as PlayerView['players'],
+      lastDiscard: null,
+      pendingAddedKong: null,
+      legalActions: [],
+      discardTenpaiHints: [],
+      currentTenpaiWaits: [],
+      settlement: null,
+    } satisfies PlayerView;
+
+    const cues = projectAudioCues(flowerEvents, view, 2);
+    expect(cues).toEqual([
+      { kind: 'round_deal' },
+      { kind: 'flower_replace', seat: 0, count: 2 },
+      { kind: 'flower_replace', seat: 1, count: 1 },
+      { kind: 'flower_replace', seat: 3, count: 1 },
+    ]);
+
+    for (const cue of cues) {
+      if (cue.kind === 'flower_replace') {
+        expect('replacementTile' in cue).toBe(false);
+        expect('flowerTile' in cue).toBe(false);
+        expect('tile' in cue).toBe(false);
+      }
+    }
+  });
+
+  it('supports MCR rooms (McrRuleSet + McrAIPlayer), preset switching between Henan and MCR, and rejects invalid MCR configs', async () => {
+    const manager = new RoomManager({
+      presetStore: createMockPresetStore(),
+      aiDelayMs: 0,
+    });
+
+    const t0 = createMockTransport();
+    const { room } = await manager.createRoom({
+      playerToken: 'mcr-host',
+      nickname: '国标房主',
+      presetId: 'mcr_casual',
+      transport: t0,
+      seed: 2026,
+    });
+
+    // Reject invalid MCR config and invalid minFan in waiting phase
+    expect(() =>
+      room.updateConfig(0, { ...MCR_STANDARD_PRESET, enableHun: true }, null),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_RULE_CONFIG' }));
+    expect(() =>
+      room.updateConfig(0, { ...MCR_STANDARD_PRESET, minFan: -1 }, null),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_RULE_CONFIG' }));
+
+    // Fill 3 bots and play a full MCR round
+    room.fillBots(0);
+    room.startMatch(0, 2026);
+
+    const firstState = t0.latestGameState();
+    expect(firstState).not.toBeNull();
+    expect(firstState!.view.config.ruleSetId).toBe('mcr');
+    expect(firstState!.view.config.includeFlowers).toBe(true);
+    expect(firstState!.view.config.allowChi).toBe(true);
+    assertViewRedacted(firstState!.view);
+
+    let safety = 0;
+    while (room.getPhase() === 'playing' && safety < 500) {
+      safety += 1;
+      const gs = t0.latestGameState();
+      expect(gs).not.toBeNull();
+      assertViewRedacted(gs!.view);
+      room.submitAction(0, pickSimpleLegalAction(gs!.view));
+    }
+
+    expect(room.getPhase()).toBe('round_over');
+    expect(t0.latestReplay()?.config.ruleSetId).toBe('mcr');
+
+    // Return to waiting, switch to Henan preset, and play a Henan round cleanly
+    room.restartMatch(0, 'back_to_waiting');
+    expect(room.getPhase()).toBe('waiting');
+    room.updateConfig(0, HENAN_NOWIND_PRESET, 'henan_nowind');
+    room.startMatch(0, 3030);
+    expect(t0.latestGameState()?.view.config.ruleSetId).toBe('henan');
+
+    safety = 0;
+    while (room.getPhase() === 'playing' && safety < 500) {
+      safety += 1;
+      const gs = t0.latestGameState()!;
+      room.submitAction(0, pickSimpleLegalAction(gs.view));
+    }
+    expect(room.getPhase()).toBe('round_over');
+    expect(t0.latestReplay()?.config.ruleSetId).toBe('henan');
+
+    manager.disposeAll();
   });
 
   it('cancels async AI timers cleanly when room is destroyed', async () => {

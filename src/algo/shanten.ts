@@ -248,7 +248,7 @@ function computeSevenPairsShantenFromCounts(
   return 6 - totalPairs;
 }
 
-function computeShantenNumberFromCounts(
+export function computeShantenNumberFromCounts(
   nonHunCounts: Uint8Array,
   hunCount: number,
   totalTiles: number,

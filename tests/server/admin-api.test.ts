@@ -4,7 +4,11 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HENAN_HUN_PRESET, HENAN_PLAIN_PRESET } from '../../src/core';
+import {
+  HENAN_HUN_PRESET,
+  HENAN_PLAIN_PRESET,
+  MCR_STANDARD_PRESET,
+} from '../../src/core';
 import type {
   AdminAuthStatusResponse,
   AdminLoginResponse,
@@ -320,7 +324,15 @@ describe('Admin Auth & Public/Admin API', () => {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          orderedIds: [createdId, 'henan_hun', 'henan_plain', 'henan_nowind', customId],
+          orderedIds: [
+            createdId,
+            'henan_hun',
+            'henan_plain',
+            'henan_nowind',
+            'mcr_standard',
+            'mcr_casual',
+            customId,
+          ],
         }),
       });
       expect(reorderRes.status).toBe(200);
@@ -335,6 +347,114 @@ describe('Admin Auth & Public/Admin API', () => {
       expect(((await delRes.json()) as ApiSuccess<DeletePresetResponse>).data.deletedId).toBe(
         customId,
       );
+    });
+
+    it('supports 5 builtin presets, MCR preset CRUD, duplicating builtin MCR preset, setDefault, and rejects invalid MCR/minFan configs', async () => {
+      // Initial list has 5 builtin presets with henan_hun as default
+      const initialRes = await fetch(`${ctx.baseUrl}/api/presets`);
+      expect(initialRes.status).toBe(200);
+      const initialJson = (await initialRes.json()) as ApiSuccess<PresetListPayload>;
+      expect(initialJson.data.defaultPresetId).toBe('henan_hun');
+      expect(initialJson.data.presets.map((p) => p.id)).toEqual([
+        'henan_hun',
+        'henan_plain',
+        'henan_nowind',
+        'mcr_standard',
+        'mcr_casual',
+      ]);
+
+      // Builtin MCR presets are readonly
+      const patchMcrBuiltin = await fetch(`${ctx.baseUrl}/api/admin/presets/mcr_standard`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: '篡改国标' }),
+      });
+      expect(patchMcrBuiltin.status).toBe(403);
+      expect(((await patchMcrBuiltin.json()) as ApiFailure).error.code).toBe(
+        'BUILTIN_PRESET_READONLY',
+      );
+
+      const deleteMcrBuiltin = await fetch(`${ctx.baseUrl}/api/admin/presets/mcr_casual`, {
+        method: 'DELETE',
+      });
+      expect(deleteMcrBuiltin.status).toBe(403);
+
+      // Reject negative minFan and MCR constraint violations
+      const badMinFan = await fetch(`${ctx.baseUrl}/api/admin/presets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '非法负番',
+          config: { ...MCR_STANDARD_PRESET, minFan: -2 },
+        }),
+      });
+      expect(badMinFan.status).toBe(400);
+      expect(((await badMinFan.json()) as ApiFailure).error.code).toBe('INVALID_RULE_CONFIG');
+
+      const badMcrHun = await fetch(`${ctx.baseUrl}/api/admin/presets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '国标非法开混',
+          config: { ...MCR_STANDARD_PRESET, enableHun: true },
+        }),
+      });
+      expect(badMcrHun.status).toBe(400);
+      expect(((await badMcrHun.json()) as ApiFailure).error.code).toBe('INVALID_RULE_CONFIG');
+
+      // Duplicate builtin MCR preset
+      const dupMcrRes = await fetch(
+        `${ctx.baseUrl}/api/admin/presets/mcr_standard/duplicate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: '国标8番定制版' }),
+        },
+      );
+      expect(dupMcrRes.status).toBe(201);
+      const dupMcrJson = (await dupMcrRes.json()) as ApiSuccess<DuplicatePresetResponse>;
+      expect(dupMcrJson.data.preset.config.ruleSetId).toBe('mcr');
+      expect(dupMcrJson.data.preset.config.minFan).toBe(8);
+
+      // Create custom MCR preset with custom minFan
+      const createMcrRes = await fetch(`${ctx.baseUrl}/api/admin/presets`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: '国标6番亲友局',
+          description: '降低起胡门槛至6番',
+          config: { ...MCR_STANDARD_PRESET, minFan: 6, totalRounds: 8 },
+        }),
+      });
+      expect(createMcrRes.status).toBe(201);
+      const createdMcr = (
+        (await createMcrRes.json()) as ApiSuccess<CreatePresetResponse>
+      ).data.preset;
+      expect(createdMcr.config.minFan).toBe(6);
+
+      // Set builtin MCR preset as site default
+      const setDefRes = await fetch(
+        `${ctx.baseUrl}/api/admin/presets/mcr_standard/set-default`,
+        { method: 'POST' },
+      );
+      expect(setDefRes.status).toBe(200);
+      expect(
+        ((await setDefRes.json()) as ApiSuccess<SetDefaultPresetResponse>).data.defaultPresetId,
+      ).toBe('mcr_standard');
+
+      // Update custom MCR preset minFan
+      const updateMcrRes = await fetch(`${ctx.baseUrl}/api/admin/presets/${createdMcr.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: { ...MCR_STANDARD_PRESET, minFan: 10 },
+        }),
+      });
+      expect(updateMcrRes.status).toBe(200);
+      const updatedMcr = (
+        (await updateMcrRes.json()) as ApiSuccess<UpdatePresetResponse>
+      ).data.preset;
+      expect(updatedMcr.config.minFan).toBe(10);
     });
   });
 

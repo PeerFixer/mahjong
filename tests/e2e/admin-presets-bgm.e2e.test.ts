@@ -303,7 +303,14 @@ describe('E2E: Admin Auth, Restart Persistence, Presets Lifecycle & BGM Streamin
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        orderedIds: [dupPreset.id, 'henan_nowind', 'henan_plain', 'henan_hun'],
+        orderedIds: [
+          dupPreset.id,
+          'henan_nowind',
+          'henan_plain',
+          'henan_hun',
+          'mcr_standard',
+          'mcr_casual',
+        ],
       }),
     });
     expect(reorderRes.status).toBe(200);

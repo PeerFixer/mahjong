@@ -45,7 +45,14 @@ export function extractKeyFrames(events: readonly GameEvent[]): readonly ReplayK
     const event = events[i];
     switch (event.type) {
       case 'meld_formed': {
-        if (event.meld.type === 'peng') {
+        if (event.meld.type === 'chi') {
+          keyFrames.push({
+            eventIndex: i,
+            kind: 'chi',
+            seat: event.seat,
+            label: `座位${event.seat} 吃`,
+          });
+        } else if (event.meld.type === 'peng') {
           keyFrames.push({
             eventIndex: i,
             kind: 'peng',
@@ -463,13 +470,27 @@ function applyReplayEvent(state: GameState, event: GameEvent): GameState {
           players: nextPlayers,
           turnContext: {
             ...state.turnContext,
-            lastDrawnTile: replacementTile,
+            isAfterKongDraw: false,
+            lastDrawnTile:
+              !event.isInitial || event.seat === state.turnSeat
+                ? replacementTile
+                : state.turnContext.lastDrawnTile,
           },
           eventSeq: event.seq,
         };
       }
+      const nextPlayers = updatePlayerAt(state.players, event.seat, (p) => ({
+        ...p,
+        hand: removeOne(p.hand, event.flowerTile),
+        flowers: [...p.flowers, event.flowerTile],
+      }));
       return {
         ...state,
+        players: nextPlayers,
+        turnContext: {
+          ...state.turnContext,
+          isAfterKongDraw: false,
+        },
         eventSeq: event.seq,
       };
     }

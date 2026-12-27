@@ -12,6 +12,7 @@ import {
   updateAdminPreset,
 } from '../../session';
 import { RuleConfigEditor } from '../components/RuleConfigEditor';
+import { formatRuleSetName, getRuleConfigTags } from '../utils/format';
 
 export interface PresetManagerProps {
   onUnauthorized: () => void;
@@ -179,7 +180,11 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
       setMessage({ type: 'err', text: `规则配置非法：${validation.errors.join('；')}` });
       return;
     }
-    if (!editor.config.enableHun && editor.config.enableFourHunWin) {
+    if (
+      editor.config.ruleSetId === 'henan' &&
+      !editor.config.enableHun &&
+      editor.config.enableFourHunWin
+    ) {
       setMessage({ type: 'err', text: '未启用混儿牌时不能开启四混儿必胡' });
       return;
     }
@@ -227,7 +232,7 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
         <div>
           <h2 className="text-base font-bold text-amber-100">玩法预设管理</h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            内置 3 个预设受只读保护（可复制为新预设）；后台变更仅影响新房或等待席重新选定的房间，不影响进行中的对局。
+            内置 5 个预设（3 河南 + 2 国标）受只读保护（可复制为新预设、设为全站默认）；后台变更仅影响新房或等待席重新选定的房间，不影响进行中的对局。
           </p>
         </div>
 
@@ -288,6 +293,15 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
                 <div className="space-y-1.5 min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-mono text-slate-500">#{index + 1}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        preset.config.ruleSetId === 'mcr'
+                          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                          : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-200'
+                      }`}
+                    >
+                      {formatRuleSetName(preset.config.ruleSetId)}
+                    </span>
                     <span className="font-bold text-base text-white">{preset.name}</span>
                     {preset.isBuiltin ? (
                       <span className="px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 text-[10px] font-semibold">
@@ -315,26 +329,18 @@ export const PresetManager: React.FC<PresetManagerProps> = ({
                   )}
 
                   <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10px]">
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      {preset.config.includeHonors ? '136张带风' : '108张无风'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      {preset.config.enableHun ? '带混儿' : '纯素无混'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      {preset.config.winMode === 'self_draw_only' ? '仅自摸' : '可点炮'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      {preset.config.enableXiaPao ? '下跑' : '无下跑'}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      底分 {preset.config.baseScore}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                      {preset.config.matchMode === 'fixed'
-                        ? `定局 ${preset.config.totalRounds} 局`
-                        : '自由局'}
-                    </span>
+                    {getRuleConfigTags(preset.config).map((tag) => (
+                      <span
+                        key={tag}
+                        className={`px-1.5 py-0.5 rounded border ${
+                          preset.config.ruleSetId === 'mcr'
+                            ? 'bg-sky-950/70 text-sky-200 border-sky-800/70'
+                            : 'bg-slate-800 text-slate-300 border-slate-700'
+                        }`}
+                      >
+                        {tag}
+                      </span>
+                    ))}
                   </div>
                 </div>
 

@@ -1,5 +1,7 @@
 import {
   assertValidRuleConfig,
+  compareTileIds,
+  getTileInfo,
   shuffleDeterministic,
   type GameEvent,
   type GameState,
@@ -83,7 +85,12 @@ export function dealAndStartPlaying(
   events.push({
     seq: nextSeq++,
     type: 'tiles_dealt',
-    hands: [handsBySeat[0], handsBySeat[1], handsBySeat[2], handsBySeat[3]],
+    hands: [
+      handsBySeat[0].slice(),
+      handsBySeat[1].slice(),
+      handsBySeat[2].slice(),
+      handsBySeat[3].slice(),
+    ],
     remainingWallCount: remainingWall.length,
   });
 
@@ -107,9 +114,122 @@ export function dealAndStartPlaying(
     }
   }
 
+  const flowersBySeat: [TileId[], TileId[], TileId[], TileId[]] = [[], [], [], []];
+  let dealerLastDrawnTile: TileId | null = null;
+
+  if (state.config.includeFlowers) {
+    const dealerHandInitial = handsBySeat[state.dealerSeat];
+    const originalDealerLastTile =
+      dealerHandInitial.length > 0 ? dealerHandInitial[dealerHandInitial.length - 1] : null;
+
+    for (let offset = 0; offset < 4; offset++) {
+      const seat = ((state.dealerSeat + offset) % 4) as SeatIndex;
+      const hand = handsBySeat[seat];
+
+      while (true) {
+        const flowerIdx = hand.findIndex((t) => getTileInfo(t).isFlower);
+        if (flowerIdx === -1) break;
+
+        const flowerTile = hand[flowerIdx];
+        hand.splice(flowerIdx, 1);
+        flowersBySeat[seat].push(flowerTile);
+
+        if (remainingWall.length === 0) {
+          events.push({
+            seq: nextSeq++,
+            type: 'flower_replaced',
+            seat,
+            flowerTile,
+            replacementTile: null,
+            remainingWallCount: 0,
+            isInitial: true,
+          });
+
+          const playersBeforeDraw = state.players.map((p, idx) => ({
+            ...p,
+            hand: handsBySeat[idx].slice(),
+            flowers: flowersBySeat[idx].slice(),
+          })) as unknown as readonly [PlayerState, PlayerState, PlayerState, PlayerState];
+
+          const drawBaseState: GameState = {
+            ...state,
+            phase: 'playing_turn',
+            wall: remainingWall,
+            hunIndicator,
+            hunKind,
+            players: playersBeforeDraw,
+            turnSeat: state.dealerSeat,
+            turnContext: {
+              isFirstTurnForDealer: true,
+              isAfterKongDraw: false,
+              isAfterPeng: false,
+              lastDrawnTile: null,
+              lastDiscard: null,
+              pendingAddedKong: null,
+            },
+            pendingClaim: null,
+            eventSeq: nextSeq - 1,
+          };
+
+          const settlement = ruleSet.scoreCalculator.calculateDrawSettlement(drawBaseState);
+          events.push({
+            seq: nextSeq++,
+            type: 'round_drawn',
+            reason: 'wall_empty',
+            settlement,
+          });
+
+          const settledPlayers = playersBeforeDraw.map((p, idx) => ({
+            ...p,
+            score: settlement.cumulativeScores[idx],
+          })) as unknown as readonly [PlayerState, PlayerState, PlayerState, PlayerState];
+
+          return {
+            state: {
+              ...drawBaseState,
+              phase: 'round_over',
+              players: settledPlayers,
+              settlement,
+              eventSeq: nextSeq - 1,
+            },
+            events,
+          };
+        }
+
+        const replacementTile = remainingWall[remainingWall.length - 1];
+        remainingWall = remainingWall.slice(0, -1);
+        hand.push(replacementTile);
+
+        events.push({
+          seq: nextSeq++,
+          type: 'flower_replaced',
+          seat,
+          flowerTile,
+          replacementTile,
+          remainingWallCount: remainingWall.length,
+          isInitial: true,
+        });
+      }
+    }
+
+    for (let s = 0; s < 4; s++) {
+      handsBySeat[s].sort(compareTileIds);
+    }
+
+    const finalDealerHand = handsBySeat[state.dealerSeat];
+    if (
+      originalDealerLastTile !== null &&
+      !finalDealerHand.includes(originalDealerLastTile) &&
+      finalDealerHand.length > 0
+    ) {
+      dealerLastDrawnTile = finalDealerHand[finalDealerHand.length - 1];
+    }
+  }
+
   const nextPlayers = state.players.map((p, idx) => ({
     ...p,
     hand: handsBySeat[idx],
+    flowers: flowersBySeat[idx],
   })) as unknown as readonly [PlayerState, PlayerState, PlayerState, PlayerState];
 
   const nextState: GameState = {
@@ -124,7 +244,7 @@ export function dealAndStartPlaying(
       isFirstTurnForDealer: true,
       isAfterKongDraw: false,
       isAfterPeng: false,
-      lastDrawnTile: null,
+      lastDrawnTile: dealerLastDrawnTile,
       lastDiscard: null,
       pendingAddedKong: null,
     },

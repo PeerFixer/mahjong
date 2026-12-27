@@ -1,5 +1,6 @@
 import {
   compareTileIds,
+  getTileInfo,
   MahjongError,
   tileIdToKind,
   type Action,
@@ -80,17 +81,46 @@ function applySettlementScores(
   })) as unknown as readonly [PlayerState, PlayerState, PlayerState, PlayerState];
 }
 
+function enterRoundDrawn(
+  state: GameState,
+  ruleSet: RuleSet,
+  events: GameEvent[],
+): GameState {
+  const settlement = ruleSet.scoreCalculator.calculateDrawSettlement(state);
+  const nextSeq = state.eventSeq + 1;
+  events.push({
+    seq: nextSeq,
+    type: 'round_drawn',
+    reason: 'wall_empty',
+    settlement,
+  });
+  return {
+    ...state,
+    phase: 'round_over',
+    players: applySettlementScores(state.players, settlement),
+    pendingClaim: null,
+    turnContext: {
+      ...state.turnContext,
+      pendingAddedKong: null,
+    },
+    settlement,
+    eventSeq: nextSeq,
+  };
+}
+
 function drawTileAndEnterTurn(
   state: GameState,
   seat: SeatIndex,
   fromTail: boolean,
+  isKongDraw: boolean,
+  ruleSet: RuleSet,
   events: GameEvent[],
 ): GameState {
-  const nextSeq = state.eventSeq + 1;
+  let nextSeq = state.eventSeq + 1;
   const drawnTile = fromTail ? state.wall[state.wall.length - 1] : state.wall[0];
-  const nextWall = fromTail ? state.wall.slice(0, -1) : state.wall.slice(1);
+  let currentWall = fromTail ? state.wall.slice(0, -1) : state.wall.slice(1);
 
-  const nextPlayers = updatePlayer(state.players, seat, (p) => ({
+  let currentPlayers = updatePlayer(state.players, seat, (p) => ({
     ...p,
     hand: [...p.hand, drawnTile],
     passState: {
@@ -100,30 +130,93 @@ function drawTileAndEnterTurn(
   }));
 
   events.push({
-    seq: nextSeq,
+    seq: nextSeq++,
     type: 'tile_drawn',
     seat,
     tile: drawnTile,
     fromTail,
-    remainingWallCount: nextWall.length,
+    remainingWallCount: currentWall.length,
   });
+
+  let currentTile = drawnTile;
+  let effectiveIsKongDraw = isKongDraw;
+
+  while (state.config.includeFlowers && getTileInfo(currentTile).isFlower) {
+    const flowerTile = currentTile;
+    currentPlayers = updatePlayer(currentPlayers, seat, (p) => ({
+      ...p,
+      hand: removeOneOccurrence(p.hand, flowerTile),
+      flowers: [...p.flowers, flowerTile],
+    }));
+
+    if (currentWall.length === 0) {
+      events.push({
+        seq: nextSeq++,
+        type: 'flower_replaced',
+        seat,
+        flowerTile,
+        replacementTile: null,
+        remainingWallCount: 0,
+        isInitial: false,
+      });
+
+      const drawBaseState: GameState = {
+        ...state,
+        phase: 'playing_turn',
+        wall: currentWall,
+        players: currentPlayers,
+        turnSeat: seat,
+        turnContext: {
+          isFirstTurnForDealer: false,
+          isAfterKongDraw: false,
+          isAfterPeng: false,
+          lastDrawnTile: null,
+          lastDiscard: state.turnContext.lastDiscard,
+          pendingAddedKong: null,
+        },
+        pendingClaim: null,
+        eventSeq: nextSeq - 1,
+      };
+      return enterRoundDrawn(drawBaseState, ruleSet, events);
+    }
+
+    const replacementTile = currentWall[currentWall.length - 1];
+    currentWall = currentWall.slice(0, -1);
+    currentPlayers = updatePlayer(currentPlayers, seat, (p) => ({
+      ...p,
+      hand: [...p.hand, replacementTile],
+    }));
+
+    events.push({
+      seq: nextSeq++,
+      type: 'flower_replaced',
+      seat,
+      flowerTile,
+      replacementTile,
+      remainingWallCount: currentWall.length,
+      isInitial: false,
+    });
+
+    currentTile = replacementTile;
+    effectiveIsKongDraw = false;
+  }
 
   return {
     ...state,
     phase: 'playing_turn',
-    wall: nextWall,
-    players: nextPlayers,
+    wall: currentWall,
+    players: currentPlayers,
     turnSeat: seat,
     turnContext: {
       isFirstTurnForDealer: false,
-      isAfterKongDraw: fromTail,
+      isAfterKongDraw: effectiveIsKongDraw,
       isAfterPeng: false,
-      lastDrawnTile: drawnTile,
+      lastDrawnTile: currentTile,
       lastDiscard: state.turnContext.lastDiscard,
       pendingAddedKong: null,
     },
     pendingClaim: null,
-    eventSeq: nextSeq,
+    eventSeq: nextSeq - 1,
   };
 }
 
@@ -134,29 +227,10 @@ function advanceTurnOrDraw(
   events: GameEvent[],
 ): GameState {
   if (state.wall.length === 0) {
-    const settlement = ruleSet.scoreCalculator.calculateDrawSettlement(state);
-    const nextSeq = state.eventSeq + 1;
-    events.push({
-      seq: nextSeq,
-      type: 'round_drawn',
-      reason: 'wall_empty',
-      settlement,
-    });
-    return {
-      ...state,
-      phase: 'round_over',
-      players: applySettlementScores(state.players, settlement),
-      pendingClaim: null,
-      turnContext: {
-        ...state.turnContext,
-        pendingAddedKong: null,
-      },
-      settlement,
-      eventSeq: nextSeq,
-    };
+    return enterRoundDrawn(state, ruleSet, events);
   }
 
-  return drawTileAndEnterTurn(state, nextSeat, false, events);
+  return drawTileAndEnterTurn(state, nextSeat, false, false, ruleSet, events);
 }
 
 function completeAddedKongSuccess(
@@ -232,7 +306,7 @@ function completeAddedKongSuccess(
     eventSeq: nextSeq - 1,
   };
 
-  return drawTileAndEnterTurn(stateBeforeDraw, seat, true, events);
+  return drawTileAndEnterTurn(stateBeforeDraw, seat, true, true, ruleSet, events);
 }
 
 function finalizeWin(
@@ -485,7 +559,14 @@ export function applyAction(
             eventSeq: nextSeq - 1,
           };
 
-          const nextState = drawTileAndEnterTurn(stateBeforeDraw, action.seat, true, events);
+          const nextState = drawTileAndEnterTurn(
+            stateBeforeDraw,
+            action.seat,
+            true,
+            true,
+            ruleSet,
+            events,
+          );
           return { state: nextState, events };
         }
 
@@ -560,6 +641,8 @@ export function applyAction(
             seat: action.seat,
             flowerTile: action.tile,
             replacementTile,
+            remainingWallCount: nextWall.length,
+            isInitial: false,
           });
 
           return {
@@ -569,6 +652,7 @@ export function applyAction(
               players: nextPlayers,
               turnContext: {
                 ...state.turnContext,
+                isAfterKongDraw: false,
                 lastDrawnTile: replacementTile,
               },
               eventSeq: nextSeq,
@@ -734,7 +818,7 @@ export function applyAction(
             eventSeq: meldSeq - 1,
           };
 
-          const afterDraw = drawTileAndEnterTurn(beforeDraw, claimer, true, events);
+          const afterDraw = drawTileAndEnterTurn(beforeDraw, claimer, true, true, ruleSet, events);
           return { state: afterDraw, events };
         }
 

@@ -2,6 +2,8 @@ export * from './types';
 export * from './hand-counter';
 export * from './hu-standard';
 export * from './hu-seven-pairs';
+export * from './hu-mcr-special';
+export * from './decompose';
 export * from './tenpai';
 export * from './shanten';
 export * from './hu-evaluator';

@@ -5,9 +5,10 @@ import type { AudioCueEvent } from '../../protocol';
  * Projects authoritative engine GameEvents + a viewer's redacted PlayerView into
  * anti-cheat-safe AudioCueEvents for that specific viewer.
  *
- * Security invariants (PROTOCOL_V2 §3.3 & §4.2):
+ * Security invariants (PROTOCOL_V2 §3.3 & §4.2, ARCHITECTURE_V3 §2.5 & §5.2):
  * - `tile_draw` NEVER includes any tile ID.
  * - `meld_kong` NEVER includes any tiles (protects concealed kongs).
+ * - `flower_replace` aggregates consecutive `flower_replaced` events per seat and NEVER includes `replacementTile` or `flowerTile`.
  * - `turn_attention` is ONLY emitted when `view.legalActions.length > 0` for `viewerSeat`.
  */
 export function projectAudioCues(
@@ -58,6 +59,24 @@ export function projectAudioCues(
             kind: 'meld_kong',
             seat: event.seat,
             kongType: meldType,
+          });
+        }
+        break;
+      }
+
+      case 'flower_replaced': {
+        const last = cues[cues.length - 1];
+        if (last && last.kind === 'flower_replace' && last.seat === event.seat) {
+          cues[cues.length - 1] = {
+            kind: 'flower_replace',
+            seat: event.seat,
+            count: last.count + 1,
+          };
+        } else {
+          cues.push({
+            kind: 'flower_replace',
+            seat: event.seat,
+            count: 1,
           });
         }
         break;

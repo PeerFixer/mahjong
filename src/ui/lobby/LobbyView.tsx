@@ -147,10 +147,10 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </span>
           <div>
             <div className="text-sm sm:text-base font-bold text-amber-100 tracking-wide">
-              河南麻将 · 私密联机房
+              麻将私密联机房 · 河南 / 国标双玩法
             </div>
             <div className="text-[11px] text-emerald-300/75">
-              1~4 人好友私密开房 · AI 机器人随时补位 · 全程牌谱回放
+              河南麻将 & 国标 81 番 · 1~4 人好友私密开房 · AI 机器人随时补位 · 全程牌谱回放
             </div>
           </div>
         </div>
@@ -310,12 +310,30 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                       onChange={(e) => setSelectedPresetId(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-400 focus:outline-none text-sm text-slate-100"
                     >
-                      {publicPresets.presets.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                          {p.id === publicPresets.defaultPresetId ? '（默认）' : ''}
-                        </option>
-                      ))}
+                      {publicPresets.presets.some((p) => p.config.ruleSetId === 'henan') && (
+                        <optgroup label="河南麻将">
+                          {publicPresets.presets
+                            .filter((p) => p.config.ruleSetId === 'henan')
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                                {p.id === publicPresets.defaultPresetId ? '（默认）' : ''}
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
+                      {publicPresets.presets.some((p) => p.config.ruleSetId === 'mcr') && (
+                        <optgroup label="国标麻将 (MCR 1998)">
+                          {publicPresets.presets
+                            .filter((p) => p.config.ruleSetId === 'mcr')
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                                {p.id === publicPresets.defaultPresetId ? '（默认）' : ''}
+                              </option>
+                            ))}
+                        </optgroup>
+                      )}
                     </select>
                   </div>
                 )}

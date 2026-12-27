@@ -214,10 +214,35 @@ export const TileView: React.FC<TileViewProps> = ({
       );
     }
 
+    // Flower tiles: 1..4 = 春夏秋冬 (Seasons, crimson/amber), 5..8 = 梅兰竹菊 (Gentlemen, plum/indigo)
+    const isSeason = rank <= 4;
+    const flowerNum = isSeason ? rank : rank - 4;
     return (
-      <span className={`font-bold text-amber-700 ${HONOR_CLASSES[size]}`}>
-        {FLOWER_CHARS[rank - 1]}
-      </span>
+      <div className="relative w-full h-full flex flex-col items-center justify-center">
+        <span
+          className={`absolute top-0.5 right-1 font-mono font-bold leading-none ${
+            size === 'xs' ? 'text-[7px]' : size === 'sm' ? 'text-[8px]' : 'text-[10px]'
+          } ${isSeason ? 'text-rose-600/90' : 'text-indigo-600/90'}`}
+        >
+          {flowerNum}
+        </span>
+        <span
+          className={`font-extrabold ${HONOR_CLASSES[size]} ${
+            isSeason ? 'text-rose-700' : 'text-purple-800'
+          }`}
+        >
+          {FLOWER_CHARS[rank - 1]}
+        </span>
+        {size !== 'xs' && (
+          <span
+            className={`leading-none font-semibold mt-0.5 ${
+              size === 'sm' ? 'text-[7px]' : 'text-[9px]'
+            } ${isSeason ? 'text-amber-700/80' : 'text-emerald-700/80'}`}
+          >
+            {isSeason ? '季' : '花'}
+          </span>
+        )}
+      </div>
     );
   };
 

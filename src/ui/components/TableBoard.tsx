@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Action, PlayerPublicView, PlayerView, SeatIndex, TileId } from '../../core';
+import {
+  resolveMinFan,
+  type Action,
+  type PlayerPublicView,
+  type PlayerView,
+  type SeatIndex,
+  type TileId,
+} from '../../core';
 import type { RoomStateView } from '../../protocol';
 import {
+  formatPrevalentWind,
   formatSeatLabel,
   formatTileKindName,
   formatTileName,
@@ -187,12 +195,23 @@ export const TableBoard: React.FC<TableBoardProps> = ({
   const totalDiscards =
     p0.discards.length + p1.discards.length + p2.discards.length + p3.discards.length;
 
-  // Action callout visual effects (吃 / 碰 / 杠 / 胡 / 流局)
+  // Action callout visual effects (吃 / 碰 / 杠 / 胡 / 流局) & lightweight flower replacement toasts
   const ACTION_EFFECT_DURATION_MS = 1480;
+  const FLOWER_TOAST_DURATION_MS = 1900;
   const [activeEffects, setActiveEffects] = useState<ActionEffectItem[]>([]);
+  const [flowerToasts, setFlowerToasts] = useState<
+    Array<{
+      readonly id: number;
+      readonly seat: SeatIndex;
+      readonly actorName: string;
+      readonly newFlowers: readonly TileId[];
+      readonly totalCount: number;
+    }>
+  >([]);
   const prevViewRef = useRef<PlayerView | null>(null);
   const effectSeqRef = useRef(0);
   const effectTimersRef = useRef<Map<number, number>>(new Map());
+  const flowerToastTimersRef = useRef<Map<number, number>>(new Map());
   const announcedPendingKongRef = useRef<string | null>(null);
 
   const clearAllActionEffects = useCallback(() => {
@@ -200,8 +219,13 @@ export const TableBoard: React.FC<TableBoardProps> = ({
       window.clearTimeout(timer);
     }
     effectTimersRef.current.clear();
+    for (const timer of flowerToastTimersRef.current.values()) {
+      window.clearTimeout(timer);
+    }
+    flowerToastTimersRef.current.clear();
     announcedPendingKongRef.current = null;
     setActiveEffects([]);
+    setFlowerToasts([]);
   }, []);
 
   useEffect(() => {
@@ -210,33 +234,16 @@ export const TableBoard: React.FC<TableBoardProps> = ({
         window.clearTimeout(timer);
       }
       effectTimersRef.current.clear();
+      for (const timer of flowerToastTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      flowerToastTimersRef.current.clear();
     };
   }, []);
 
   useEffect(() => {
     const prev = prevViewRef.current;
     prevViewRef.current = view;
-
-    if (!prev) return;
-
-    // Reset effects on new round or backward replay jump
-    const prevMeldTotal = prev.players.reduce((sum, p) => sum + p.melds.length, 0);
-    const nextMeldTotal = view.players.reduce((sum, p) => sum + p.melds.length, 0);
-    if (
-      prev.roundIndex !== view.roundIndex ||
-      view.remainingWallCount > prev.remainingWallCount ||
-      nextMeldTotal < prevMeldTotal
-    ) {
-      clearAllActionEffects();
-      return;
-    }
-
-    const resolveSeatPosition = (seat: SeatIndex): ActionEffectPosition => {
-      if (seat === view.viewerSeat) return 'bottom';
-      if (seat === ((view.viewerSeat + 1) % 4)) return 'right';
-      if (seat === ((view.viewerSeat + 2) % 4)) return 'top';
-      return 'left';
-    };
 
     const resolveSeatName = (seat: SeatIndex): string => {
       const seatInfo = roomState?.seats[seat];
@@ -248,6 +255,73 @@ export const TableBoard: React.FC<TableBoardProps> = ({
       return seat === view.viewerSeat
         ? `玩家${seat + 1} (我)`
         : formatSeatLabel(seat, view.viewerSeat);
+    };
+
+    // Detect opening auto-replaced flowers on initial render or new round start
+    const isNewRoundOrFirst = !prev || prev.roundIndex !== view.roundIndex;
+    const prevFlowerTotal = prev
+      ? prev.players.reduce((sum, p) => sum + p.flowers.length, 0)
+      : 0;
+    const nextFlowerTotal = view.players.reduce((sum, p) => sum + p.flowers.length, 0);
+
+    if (prev) {
+      const prevMeldTotal = prev.players.reduce((sum, p) => sum + p.melds.length, 0);
+      const nextMeldTotal = view.players.reduce((sum, p) => sum + p.melds.length, 0);
+      if (
+        prev.roundIndex !== view.roundIndex ||
+        view.remainingWallCount > prev.remainingWallCount ||
+        nextMeldTotal < prevMeldTotal ||
+        nextFlowerTotal < prevFlowerTotal
+      ) {
+        clearAllActionEffects();
+        if (prev.roundIndex === view.roundIndex) {
+          return;
+        }
+      }
+    }
+
+    // Spawn lightweight flower replacement toasts (both opening auto-flowers and in-turn flowers)
+    const spawnedFlowers: Array<{
+      readonly id: number;
+      readonly seat: SeatIndex;
+      readonly actorName: string;
+      readonly newFlowers: readonly TileId[];
+      readonly totalCount: number;
+    }> = [];
+    for (let s = 0; s < 4; s += 1) {
+      const seat = s as SeatIndex;
+      const prevLen = isNewRoundOrFirst ? 0 : prev.players[seat].flowers.length;
+      const nextFlowers = view.players[seat].flowers;
+      if (nextFlowers.length > prevLen) {
+        effectSeqRef.current += 1;
+        spawnedFlowers.push({
+          id: effectSeqRef.current,
+          seat,
+          actorName: resolveSeatName(seat),
+          newFlowers: nextFlowers.slice(prevLen),
+          totalCount: nextFlowers.length,
+        });
+      }
+    }
+
+    if (spawnedFlowers.length > 0) {
+      setFlowerToasts((current) => [...current, ...spawnedFlowers].slice(-4));
+      for (const toast of spawnedFlowers) {
+        const timer = window.setTimeout(() => {
+          flowerToastTimersRef.current.delete(toast.id);
+          setFlowerToasts((current) => current.filter((t) => t.id !== toast.id));
+        }, FLOWER_TOAST_DURATION_MS);
+        flowerToastTimersRef.current.set(toast.id, timer);
+      }
+    }
+
+    if (!prev || prev.roundIndex !== view.roundIndex) return;
+
+    const resolveSeatPosition = (seat: SeatIndex): ActionEffectPosition => {
+      if (seat === view.viewerSeat) return 'bottom';
+      if (seat === ((view.viewerSeat + 1) % 4)) return 'right';
+      if (seat === ((view.viewerSeat + 2) % 4)) return 'top';
+      return 'left';
     };
 
     const spawned: ActionEffectItem[] = [];
@@ -552,7 +626,10 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             : 'bg-slate-950/75 border-slate-700/80 text-slate-100'
         }`}
       >
-        <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-800 border border-slate-600 text-sm font-extrabold text-emerald-300 shrink-0">
+        <span
+          className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-800 border border-slate-600 text-sm font-extrabold text-emerald-300 shrink-0"
+          title={`门风：${formatWind(player.wind)}风`}
+        >
           {formatWind(player.wind)}
         </span>
         <span
@@ -619,6 +696,30 @@ export const TableBoard: React.FC<TableBoardProps> = ({
         >
           {player.score > 0 ? `+${player.score}` : player.score} 分
         </span>
+      </div>
+    );
+  };
+
+  const renderFlowers = (player: PlayerPublicView, tileSize: 'xs' | 'sm') => {
+    const shouldShow = view.config.includeFlowers || player.flowers.length > 0;
+    if (!shouldShow) return null;
+
+    return (
+      <div
+        className="flex items-center gap-1 flex-wrap px-2 py-1 rounded-lg bg-rose-950/35 border border-rose-400/30"
+        title={`${getDisplayName(player.seat)} 已亮出花牌 ${player.flowers.length} 张`}
+      >
+        <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-rose-200 text-[10px] font-extrabold shrink-0">
+          花 ×{player.flowers.length}
+        </span>
+        {player.flowers.map((fid) => (
+          <TileView
+            key={fid}
+            tileId={fid}
+            size={tileSize}
+            title={`花牌：${formatTileName(fid)}`}
+          />
+        ))}
       </div>
     );
   };
@@ -804,7 +905,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             }
             title={
               isDisabled
-                ? `${formatTileName(tid)}（混儿牌不可打出 · 长按可拖动调序）`
+                ? `${formatTileName(tid)}（${view.config.enableHun ? '混儿牌不可打出' : '当前不可打出'} · 长按可拖动调序）`
                 : canHumanDiscard
                   ? `${formatTileName(tid)}${isCandidate ? '（打出可听牌）' : ''} · 点击选牌/再点打出 · 长按拖动调序`
                   : `${formatTileName(tid)} · 长按拖动调序`
@@ -965,8 +1066,13 @@ export const TableBoard: React.FC<TableBoardProps> = ({
           </div>
         </div>
 
-        <div className="px-3 py-0.5 rounded-full bg-slate-950/70 border border-emerald-500/30 text-xs text-emerald-200 font-semibold tabular-nums">
-          余 <strong className="text-emerald-300">{view.remainingWallCount}</strong> 张
+        <div className="flex items-center gap-1.5 flex-wrap justify-center">
+          <div className="px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-sky-400/40 text-[11px] text-sky-200 font-bold">
+            {formatPrevalentWind(view.prevalentWind)} 第 {view.roundIndex} 局
+          </div>
+          <div className="px-2.5 py-0.5 rounded-full bg-slate-950/70 border border-emerald-500/30 text-[11px] text-emerald-200 font-semibold tabular-nums">
+            余 <strong className="text-emerald-300">{view.remainingWallCount}</strong> 张
+          </div>
         </div>
       </div>
     );
@@ -983,13 +1089,13 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             </span>
           )}
           <div className="flex items-center gap-2 font-bold text-amber-200">
+            <span className="px-2 py-0.5 rounded bg-emerald-900/70 border border-emerald-700/60 text-emerald-200 text-xs">
+              {formatPrevalentWind(view.prevalentWind)}
+            </span>
             <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs">
               {view.config.matchMode === 'fixed'
                 ? `第 ${view.roundIndex} / ${view.config.totalRounds} 局`
                 : `第 ${view.roundIndex} 局 · 自由局`}
-            </span>
-            <span className="px-2 py-0.5 rounded bg-emerald-900/70 border border-emerald-700/60 text-emerald-200 text-xs">
-              圈风：{formatWind(view.prevalentWind)}
             </span>
           </div>
 
@@ -1001,7 +1107,12 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             <span className="text-slate-400">张</span>
           </div>
 
-          {view.config.enableHun ? (
+          {view.config.ruleSetId === 'mcr' ? (
+            <span className="px-2.5 py-0.5 rounded bg-sky-500/15 text-sky-200 text-xs font-semibold border border-sky-400/40">
+              国标麻将 · {resolveMinFan(view.config)} 番起胡
+              {view.config.includeFlowers ? ' · 带花' : ''}
+            </span>
+          ) : view.config.enableHun ? (
             view.hunIndicator !== null && view.hunKind !== null ? (
               <div className="flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-amber-500/40 text-xs">
                 <div className="flex items-center gap-1">
@@ -1076,6 +1187,30 @@ export const TableBoard: React.FC<TableBoardProps> = ({
       {/* Main 4-Player Table Area */}
       <main className="relative flex-1 min-h-0 flex flex-col justify-between gap-2 px-3 sm:px-5 pt-2.5 pb-3 sm:pb-5 overflow-hidden">
         <ActionEffectOverlay effects={activeEffects} hunKind={view.hunKind} />
+
+        {/* Lightweight Flower Replacement Toasts */}
+        {flowerToasts.length > 0 && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-35 flex flex-col items-center gap-1.5">
+            {flowerToasts.map((toast) => (
+              <div
+                key={toast.id}
+                className="animate-discard-pop flex items-center gap-2 px-3 py-1 rounded-full bg-slate-950/92 border border-rose-400/60 shadow-xl text-xs"
+              >
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/25 text-rose-200 font-extrabold text-[10px]">
+                  补花
+                </span>
+                <span className="text-slate-100 font-semibold">{toast.actorName}</span>
+                <div className="flex items-center gap-1">
+                  {toast.newFlowers.map((fid) => (
+                    <TileView key={fid} tileId={fid} size="xs" />
+                  ))}
+                </div>
+                <span className="text-rose-300 font-bold">花 ×{toast.totalCount}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {musicControlSlot && (
           <div className="absolute top-2.5 right-3 sm:right-5 z-20">
             {musicControlSlot}
@@ -1084,9 +1219,12 @@ export const TableBoard: React.FC<TableBoardProps> = ({
         {/* Top Player (Seat 2) */}
         <div className="shrink-0 flex justify-center">
           <div className="w-full max-w-3xl flex flex-col items-center gap-2 bg-black/22 border border-white/12 rounded-2xl px-4 py-2.5">
-            <div className="w-full flex items-center justify-between gap-2">
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
               {renderPlayerHeader(p2, true)}
-              {renderMelds(p2, 'sm')}
+              <div className="flex items-center gap-2 flex-wrap">
+                {renderMelds(p2, 'sm')}
+                {renderFlowers(p2, 'xs')}
+              </div>
             </div>
             {renderOpponentHand(p2, 'horizontal')}
           </div>
@@ -1103,6 +1241,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             <div className="w-full">{renderPlayerHeader(p3, true)}</div>
             {renderOpponentHand(p3, p3.hand === null ? 'vertical' : 'horizontal')}
             {renderMelds(p3, 'xs')}
+            {renderFlowers(p3, 'xs')}
           </div>
 
           {/* Left Player Front Discard Spotlight */}
@@ -1170,6 +1309,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             <div className="w-full">{renderPlayerHeader(p1, true)}</div>
             {renderOpponentHand(p1, p1.hand === null ? 'vertical' : 'horizontal')}
             {renderMelds(p1, 'xs')}
+            {renderFlowers(p1, 'xs')}
           </div>
         </div>
 
@@ -1181,6 +1321,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
               <TenpaiOverlay
                 waits={activeTenpaiWaits}
                 hunKind={view.hunKind}
+                config={view.config}
                 discardCandidate={previewHint ? previewHint.discardTile : null}
                 mode={activeTenpaiMode}
               />
@@ -1238,12 +1379,13 @@ export const TableBoard: React.FC<TableBoardProps> = ({
               </div>
             </div>
 
-            {/* Bottom Hand + Melds Centered */}
+            {/* Bottom Hand + Melds + Flowers Centered */}
             <div className="flex items-end justify-center flex-wrap gap-4 pt-1 pb-0.5">
               {renderBottomHand(p0)}
-              {p0.melds.length > 0 && (
-                <div className="pl-3 border-l border-white/15">
+              {(p0.melds.length > 0 || view.config.includeFlowers || p0.flowers.length > 0) && (
+                <div className="flex items-center gap-2.5 flex-wrap pl-3 border-l border-white/15">
                   {renderMelds(p0, 'sm')}
+                  {renderFlowers(p0, 'xs')}
                 </div>
               )}
             </div>

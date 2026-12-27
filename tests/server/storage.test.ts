@@ -2,7 +2,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HENAN_HUN_PRESET, HENAN_PLAIN_PRESET, type RuleConfig } from '../../src/core';
+import {
+  HENAN_HUN_PRESET,
+  HENAN_PLAIN_PRESET,
+  MCR_CASUAL_PRESET,
+  MCR_STANDARD_PRESET,
+  type RuleConfig,
+} from '../../src/core';
 import {
   createSerialQueue,
   readJsonFile,
@@ -90,7 +96,7 @@ describe('PresetStore', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
-  it('seeds 3 builtin presets on first init with henan_hun as default', async () => {
+  it('seeds 5 builtin presets on first init with henan_hun as default', async () => {
     const store = createPresetStore({ presetsFile });
     await store.init();
 
@@ -100,6 +106,8 @@ describe('PresetStore', () => {
       'henan_hun',
       'henan_plain',
       'henan_nowind',
+      'mcr_standard',
+      'mcr_casual',
     ]);
     expect(all.presets.every((p) => p.isBuiltin && p.enabled)).toBe(true);
 
@@ -107,7 +115,7 @@ describe('PresetStore', () => {
     expect(def.id).toBe('henan_hun');
   });
 
-  it('protects builtin presets from update and removal, while allowing duplicate', async () => {
+  it('protects all 5 builtin presets (Henan & MCR) from update and removal, while allowing duplicate', async () => {
     const store = createPresetStore({ presetsFile });
     await store.init();
 
@@ -116,6 +124,11 @@ describe('PresetStore', () => {
       'BUILTIN_PRESET_READONLY',
     );
     await expectProtocolError(store.remove('henan_plain'), 'BUILTIN_PRESET_READONLY');
+    await expectProtocolError(
+      store.update('mcr_standard', { name: '非法修改国标' }),
+      'BUILTIN_PRESET_READONLY',
+    );
+    await expectProtocolError(store.remove('mcr_casual'), 'BUILTIN_PRESET_READONLY');
 
     const copy = await store.duplicate('henan_hun');
     expect(copy.isBuiltin).toBe(false);
@@ -123,9 +136,16 @@ describe('PresetStore', () => {
     expect(copy.name).toContain('(副本)');
     expect(copy.config.presetId).toBe('custom');
     expect(copy.config.enableHun).toBe(HENAN_HUN_PRESET.enableHun);
+
+    const mcrCopy = await store.duplicate('mcr_standard');
+    expect(mcrCopy.isBuiltin).toBe(false);
+    expect(mcrCopy.config.presetId).toBe('custom');
+    expect(mcrCopy.config.ruleSetId).toBe('mcr');
+    expect(mcrCopy.config.minFan).toBe(MCR_STANDARD_PRESET.minFan);
+    expect(mcrCopy.config.includeFlowers).toBe(true);
   });
 
-  it('validates RuleConfig invariants including enableHun/enableFourHunWin', async () => {
+  it('validates RuleConfig invariants including minFan and MCR cross-field constraints', async () => {
     const store = createPresetStore({ presetsFile });
     await store.init();
 
@@ -156,6 +176,70 @@ describe('PresetStore', () => {
       store.create({ name: '非法底分', config: invalidBaseScore }),
       'INVALID_RULE_CONFIG',
     );
+
+    // Invalid minFan values
+    await expectProtocolError(
+      store.create({ name: '负数番数', config: { ...MCR_STANDARD_PRESET, minFan: -1 } }),
+      'INVALID_RULE_CONFIG',
+    );
+    await expectProtocolError(
+      store.create({ name: '小数番数', config: { ...MCR_STANDARD_PRESET, minFan: 2.5 } }),
+      'INVALID_RULE_CONFIG',
+    );
+    await expectProtocolError(
+      store.create({
+        name: '字符串番数',
+        config: { ...MCR_STANDARD_PRESET, minFan: '8' as unknown as number },
+      }),
+      'INVALID_RULE_CONFIG',
+    );
+
+    // MCR cross-field constraints
+    const invalidMcrConfigs: Array<{ label: string; config: RuleConfig }> = [
+      { label: 'MCR带混', config: { ...MCR_STANDARD_PRESET, enableHun: true } },
+      { label: 'MCR四混', config: { ...MCR_STANDARD_PRESET, enableFourHunWin: true } },
+      { label: 'MCR下跑', config: { ...MCR_STANDARD_PRESET, enableXiaPao: true } },
+      { label: 'MCR庄加底', config: { ...MCR_STANDARD_PRESET, dealerExtraBase: 1 } },
+      { label: 'MCR无字', config: { ...MCR_STANDARD_PRESET, includeHonors: false } },
+      { label: 'MCR仅自摸', config: { ...MCR_STANDARD_PRESET, winMode: 'self_draw_only' } },
+    ];
+    for (const item of invalidMcrConfigs) {
+      await expectProtocolError(
+        store.create({ name: item.label, config: item.config }),
+        'INVALID_RULE_CONFIG',
+      );
+    }
+  });
+
+  it('supports MCR preset CRUD, minFan persistence, and setting MCR preset as site default', async () => {
+    const store = createPresetStore({ presetsFile });
+    await store.init();
+
+    const created = await store.create({
+      name: '国标进阶12番',
+      description: '高门槛竞技国标',
+      config: { ...MCR_STANDARD_PRESET, minFan: 12, allowMultiWin: true, totalRounds: 8 },
+    });
+    expect(created.config.ruleSetId).toBe('mcr');
+    expect(created.config.minFan).toBe(12);
+    expect(created.config.allowMultiWin).toBe(true);
+
+    const updated = await store.update(created.id, {
+      config: { ...MCR_CASUAL_PRESET, minFan: 4 },
+    });
+    expect(updated.preset.config.minFan).toBe(4);
+
+    // Builtin MCR preset can be set as default
+    const defBuiltin = await store.setDefault('mcr_standard');
+    expect(defBuiltin.defaultPresetId).toBe('mcr_standard');
+    expect((await store.getDefaultPreset()).id).toBe('mcr_standard');
+
+    // Custom MCR preset can be set as default and persists across restart
+    await store.setDefault(created.id);
+    const reloaded = createPresetStore({ presetsFile });
+    await reloaded.init();
+    expect((await reloaded.getDefaultPreset()).id).toBe(created.id);
+    expect((await reloaded.getById(created.id))?.config.minFan).toBe(4);
   });
 
   it('supports CRUD, setDefault, fallback to henan_hun on disable/delete, reorder, and restart persistence', async () => {
@@ -195,14 +279,18 @@ describe('PresetStore', () => {
       'henan_nowind',
       'henan_hun',
       'henan_plain',
+      'mcr_standard',
+      'mcr_casual',
     ]);
     expect(reordered.presets.map((p) => p.id)).toEqual([
       created.id,
       'henan_nowind',
       'henan_hun',
       'henan_plain',
+      'mcr_standard',
+      'mcr_casual',
     ]);
-    expect(reordered.presets.map((p) => p.order)).toEqual([0, 1, 2, 3]);
+    expect(reordered.presets.map((p) => p.order)).toEqual([0, 1, 2, 3, 4, 5]);
 
     // Restart persistence check
     const reloadedStore = createPresetStore({ presetsFile });
@@ -214,6 +302,8 @@ describe('PresetStore', () => {
       'henan_nowind',
       'henan_hun',
       'henan_plain',
+      'mcr_standard',
+      'mcr_casual',
     ]);
 
     // Deleting default preset falls back to henan_hun

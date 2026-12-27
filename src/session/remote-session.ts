@@ -6,8 +6,8 @@ import {
   type RuleConfig,
   type SeatIndex,
 } from '../core';
-import { createHuEvaluator } from '../algo';
-import { HenanRuleSet, McrRuleSetStub, RuleSetRegistry } from '../rules';
+import { createHuEvaluator, createMcrHuEvaluator } from '../algo';
+import { HenanRuleSet, McrRuleSet, RuleSetRegistry } from '../rules';
 import { ReplayPlayer } from '../engine';
 import {
   WS_CLOSE_CODES,
@@ -148,9 +148,10 @@ export class RemoteGameSession implements RemoteRoomSession {
     this.nickname = loadStoredNickname(options.nickname);
 
     const huEvaluator = createHuEvaluator();
+    const mcrHuEvaluator = createMcrHuEvaluator();
     this.registry = new RuleSetRegistry();
     this.registry.register(new HenanRuleSet(huEvaluator));
-    this.registry.register(new McrRuleSetStub(huEvaluator));
+    this.registry.register(new McrRuleSet({ huEvaluator: mcrHuEvaluator }));
 
     this.snapshot = this.buildSnapshot();
   }

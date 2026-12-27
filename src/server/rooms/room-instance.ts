@@ -13,8 +13,8 @@ import {
   type TileId,
   type Wind,
 } from '../../core';
-import { createHuEvaluator, type HuEvaluator } from '../../algo';
-import { HenanRuleSet, McrRuleSetStub, RuleSetRegistry, type RuleSet } from '../../rules';
+import { createHuEvaluator, createMcrHuEvaluator, type HuEvaluator } from '../../algo';
+import { HenanRuleSet, McrRuleSet, RuleSetRegistry, type RuleSet } from '../../rules';
 import {
   applyAction,
   buildReplayRecord,
@@ -22,7 +22,7 @@ import {
   initRound,
   projectPlayerView,
 } from '../../engine';
-import { BasicAIPlayer } from '../../ai';
+import { BasicAIPlayer, McrAIPlayer, type AIPlayer } from '../../ai';
 import {
   WS_CLOSE_CODES,
   WS_CLOSE_REASONS,
@@ -92,7 +92,7 @@ function cloneRuleConfig(config: RuleConfig): RuleConfig {
 }
 
 export function assertValidRoomRuleConfig(config: unknown): RuleConfig {
-  if (!config || typeof config !== 'object') {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new RoomProtocolError('INVALID_RULE_CONFIG', 'RuleConfig must be an object');
   }
   const c = config as RuleConfig;
@@ -207,6 +207,7 @@ export class RoomInstance {
   readonly createdAt: string;
 
   private readonly huEvaluator: HuEvaluator;
+  private readonly mcrHuEvaluator: HuEvaluator;
   private readonly registry: RuleSetRegistry;
   private readonly delayRange: readonly [number, number];
   private readonly offlineRoomTtlMs: number;
@@ -219,7 +220,7 @@ export class RoomInstance {
   private seats: [InternalSeat, InternalSeat, InternalSeat, InternalSeat];
   private godModeBySeat: [boolean, boolean, boolean, boolean] = [false, false, false, false];
 
-  private aiPlayers: readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer];
+  private aiPlayers: readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer];
   private baseSeed: number;
   private activeConfig: RuleConfig | null = null;
   private activeRuleSet: RuleSet | null = null;
@@ -249,9 +250,10 @@ export class RoomInstance {
     this.baseSeed = options.seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
 
     this.huEvaluator = createHuEvaluator();
+    this.mcrHuEvaluator = createMcrHuEvaluator();
     this.registry = new RuleSetRegistry();
     this.registry.register(new HenanRuleSet(this.huEvaluator));
-    this.registry.register(new McrRuleSetStub(this.huEvaluator));
+    this.registry.register(new McrRuleSet({ huEvaluator: this.mcrHuEvaluator }));
 
     this.seats = [
       {
@@ -267,7 +269,7 @@ export class RoomInstance {
       { kind: 'empty' },
     ];
 
-    this.aiPlayers = this.createAiPlayers(this.baseSeed);
+    this.aiPlayers = this.createAiPlayers(this.baseSeed, this.config.ruleSetId);
   }
 
   isDestroyed(): boolean {
@@ -908,7 +910,7 @@ export class RoomInstance {
   }): void {
     const ruleSet = this.activeRuleSet!;
     this.phase = 'playing';
-    this.aiPlayers = this.createAiPlayers(params.seed);
+    this.aiPlayers = this.createAiPlayers(params.seed, params.config.ruleSetId);
 
     const initialized = initRound(params, ruleSet);
     this.gameState = initialized.state;
@@ -954,15 +956,22 @@ export class RoomInstance {
 
   private createAiPlayers(
     roundSeed: number,
-  ): readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer] {
+    ruleSetId: RuleConfig['ruleSetId'],
+  ): readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer] {
     return [0, 1, 2, 3].map((seat) => {
       const s = seat as SeatIndex;
+      if (ruleSetId === 'mcr') {
+        return new McrAIPlayer(this.mcrHuEvaluator, {
+          id: `room-${this.roomCode}-mcr-ai-${s}`,
+          name: this.getSeatDisplayName(s),
+        });
+      }
       return new BasicAIPlayer(this.huEvaluator, {
         id: `room-${this.roomCode}-ai-${s}`,
         name: this.getSeatDisplayName(s),
         seed: (roundSeed + (s + 1) * 997) >>> 0,
       });
-    }) as unknown as readonly [BasicAIPlayer, BasicAIPlayer, BasicAIPlayer, BasicAIPlayer];
+    }) as unknown as readonly [AIPlayer, AIPlayer, AIPlayer, AIPlayer];
   }
 
   private isSyncAiMode(): boolean {

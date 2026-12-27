@@ -2,14 +2,19 @@ import React from 'react';
 import type {
   ReplayRecord,
   RoundSettlement,
+  RuleConfig,
   SeatIndex,
   TileKind,
+  Wind,
 } from '../../core';
 import type { MatchSummary } from '../../session';
 import {
   formatMeldType,
+  formatPrevalentWind,
   formatSeatLabel,
   formatTileKindName,
+  formatTileName,
+  formatWind,
   formatWinType,
   sortHandTiles,
 } from '../utils/format';
@@ -19,6 +24,9 @@ export interface SettlementModalProps {
   roundIndex: number;
   settlement: RoundSettlement;
   hunKind: TileKind | null;
+  config?: RuleConfig;
+  prevalentWind?: Wind;
+  seatWinds?: readonly [Wind, Wind, Wind, Wind];
   matchSummary: MatchSummary;
   latestReplay: ReplayRecord | null;
   seatNames?: readonly [string, string, string, string];
@@ -37,6 +45,9 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   roundIndex,
   settlement,
   hunKind,
+  config,
+  prevalentWind,
+  seatWinds,
   matchSummary,
   latestReplay,
   seatNames,
@@ -48,6 +59,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
   onResetToSetup,
   onInspectBoard,
 }) => {
+  const isMcr = config?.ruleSetId === 'mcr';
   const isWin = settlement.outcome === 'win';
   const isMatchComplete = matchSummary.isMatchComplete;
   const labelOf = (seat: SeatIndex) => seatNames?.[seat] ?? formatSeatLabel(seat, 0);
@@ -72,15 +84,28 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               {isWin ? formatWinType(settlement.winType) : '流局荒庄'}
             </span>
             <div>
-              <h2 className="text-lg font-bold text-white">
-                第 {roundIndex} 局结算明细
+              <h2 className="text-lg font-bold text-white flex flex-wrap items-center gap-2">
+                {isMcr && prevalentWind && (
+                  <span className="text-xs px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/40 font-semibold">
+                    {formatPrevalentWind(prevalentWind)}
+                  </span>
+                )}
+                <span>第 {roundIndex} 局结算明细</span>
                 {isMatchComplete && (
-                  <span className="ml-2 text-xs px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40">
+                  <span className="text-xs px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40">
                     整场定局已结束
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isMcr && (
+                  <span className="mr-3">
+                    下局圈风：
+                    <strong className="text-sky-300">
+                      {formatPrevalentWind(settlement.nextPrevalentWind)}
+                    </strong>
+                  </span>
+                )}
                 下局庄家：
                 <strong className="text-amber-300">
                   {labelOf(settlement.nextDealerSeat)}
@@ -113,6 +138,14 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             <div className="space-y-4">
               {settlement.winners.map((winner) => {
                 const { sorted } = sortHandTiles(winner.hand, hunKind, winner.winTile);
+                const winnerFlowers = winner.flowers ?? [];
+                const baseFan = winner.baseFan ?? winner.totalFan ?? 0;
+                const flowerFan = winner.flowerFan ?? winnerFlowers.length;
+                const totalFan = winner.totalFan ?? baseFan + flowerFan;
+                const sortedFanItems = isMcr
+                  ? [...winner.multipliers].sort((a, b) => (b.fan ?? 0) - (a.fan ?? 0))
+                  : winner.multipliers;
+
                 return (
                   <div
                     key={winner.seat}
@@ -123,17 +156,42 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                         <span className="px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-xs font-bold">
                           胡牌赢家
                         </span>
+                        {seatWinds && (
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-emerald-300 text-xs font-bold">
+                            {formatWind(seatWinds[winner.seat])}风
+                          </span>
+                        )}
                         <span className="font-bold text-base text-white">
                           {labelOf(winner.seat)}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-300">
-                        底分 <strong className="text-amber-300">{winner.baseScore}</strong> · 总倍数{' '}
-                        <strong className="text-amber-300">×{winner.totalMultiplier}</strong>
-                      </div>
+
+                      {isMcr ? (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
+                            底分 <strong className="text-amber-300">{winner.baseScore}</strong>
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-sky-500/15 border border-sky-400/40 text-sky-200">
+                            基本番 <strong>{baseFan}</strong>
+                          </span>
+                          {flowerFan > 0 && (
+                            <span className="px-2 py-0.5 rounded bg-rose-500/15 border border-rose-400/40 text-rose-200">
+                              花牌 <strong>+{flowerFan}</strong>
+                            </span>
+                          )}
+                          <span className="px-2.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-extrabold">
+                            总计 {totalFan} 番
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-slate-300">
+                          底分 <strong className="text-amber-300">{winner.baseScore}</strong> · 总倍数{' '}
+                          <strong className="text-amber-300">×{winner.totalMultiplier}</strong>
+                        </div>
+                      )}
                     </div>
 
-                    {/* Hand + Win Tile + Melds */}
+                    {/* Hand + Win Tile + Melds + Flowers */}
                     <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-emerald-950/50 border border-emerald-800/40">
                       <div className="flex flex-wrap items-center gap-1">
                         {sorted.map((tid) => (
@@ -172,24 +230,114 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                           ))}
                         </div>
                       )}
-                    </div>
 
-                    {/* Multipliers */}
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="text-slate-400">翻倍项：</span>
-                      {winner.multipliers.length > 0 ? (
-                        winner.multipliers.map((m, idx) => (
-                          <span
-                            key={`${m.code}-${idx}`}
-                            className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 font-semibold"
-                          >
-                            {m.label} ×{m.factor}
+                      {isMcr && winnerFlowers.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pl-2 border-l border-rose-400/25">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[10px] font-bold">
+                            花 ×{winnerFlowers.length}
                           </span>
-                        ))
-                      ) : (
-                        <span className="text-slate-400">平胡无额外翻倍（×1）</span>
+                          {winnerFlowers.map((fid) => (
+                            <TileView
+                              key={fid}
+                              tileId={fid}
+                              size="xs"
+                              title={formatTileName(fid)}
+                            />
+                          ))}
+                        </div>
                       )}
                     </div>
+
+                    {/* MCR 81-Fan Breakdown Table vs Henan Multipliers */}
+                    {isMcr ? (
+                      <div className="rounded-lg bg-slate-950/85 border border-slate-800 overflow-hidden">
+                        <div className="px-3.5 py-2 border-b border-slate-800 flex items-center justify-between text-xs">
+                          <span className="font-semibold text-sky-300">
+                            国标 81 番逐项明细（按番值降序）
+                          </span>
+                          <span className="text-slate-400">共 {sortedFanItems.length} 项</span>
+                        </div>
+
+                        {sortedFanItems.length > 0 ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-px bg-slate-800/60">
+                            {sortedFanItems.map((item, idx) => {
+                              const isFlowerItem =
+                                item.code === 'flower_tiles' ||
+                                item.code === 'flower' ||
+                                item.label.includes('花牌');
+                              const count = item.count ?? 1;
+                              return (
+                                <div
+                                  key={`${item.code}-${idx}`}
+                                  className="px-3.5 py-2 bg-slate-950/95 flex items-center justify-between gap-2 text-xs"
+                                >
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className={`font-semibold truncate ${
+                                        isFlowerItem ? 'text-rose-200' : 'text-slate-100'
+                                      }`}
+                                    >
+                                      {item.label}
+                                    </span>
+                                    {count > 1 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[10px] text-amber-300 font-mono">
+                                        ×{count}
+                                      </span>
+                                    )}
+                                    {isFlowerItem && (
+                                      <span className="text-[10px] text-rose-400/80">
+                                        (不计入起胡门槛)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span
+                                    className={`font-bold tabular-nums shrink-0 ${
+                                      isFlowerItem ? 'text-rose-300' : 'text-amber-300'
+                                    }`}
+                                  >
+                                    +{item.fan ?? 0} 番
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="px-3.5 py-2.5 text-xs text-slate-400">
+                            无番种明细
+                          </div>
+                        )}
+
+                        <div className="px-3.5 py-2 border-t border-slate-800 bg-slate-900/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-3 text-slate-300">
+                            <span>
+                              基本番合计：<strong className="text-sky-300">{baseFan} 番</strong>
+                            </span>
+                            <span>
+                              花牌番：<strong className="text-rose-300">{flowerFan} 番</strong>
+                            </span>
+                          </div>
+                          <span className="font-extrabold text-amber-300">
+                            最终总番数：{totalFan} 番
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="text-slate-400">翻倍项：</span>
+                        {winner.multipliers.length > 0 ? (
+                          winner.multipliers.map((m, idx) => (
+                            <span
+                              key={`${m.code}-${idx}`}
+                              className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-200 font-semibold"
+                            >
+                              {m.label} ×{m.factor}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-slate-400">平胡无额外翻倍（×1）</span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Transfers */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -203,7 +351,11 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                               {labelOf(tr.fromSeat)} → {labelOf(tr.toSeat)}
                             </div>
                             <div className="text-[11px] text-slate-400">
-                              牌型分 {tr.cardScore} + 下跑分 {tr.paoScore}
+                              {isMcr
+                                ? tr.cardScore > winner.baseScore
+                                  ? `底分 ${winner.baseScore} + ${tr.cardScore - winner.baseScore} 番`
+                                  : `底分 ${winner.baseScore}`
+                                : `牌型分 ${tr.cardScore} + 下跑分 ${tr.paoScore}`}
                             </div>
                           </div>
                           <span className="font-bold text-amber-300 text-sm">
@@ -218,62 +370,77 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
             </div>
           ) : (
             <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-700 text-sm text-slate-300 flex flex-wrap items-center justify-between gap-2">
-              <span>牌墙已摸完，本局流局荒庄，下局由原庄家继续连庄。</span>
-              <span
-                className={`px-2.5 py-1 rounded text-xs font-semibold ${
-                  settlement.kongKept
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                }`}
-              >
-                {settlement.kongKept ? '荒庄不荒杠：已生效杠分保留' : '荒庄荒杠：本局杠分作废'}
-              </span>
+              {isMcr ? (
+                <>
+                  <span>牌墙已摸完，本局流局荒庄，四家净盈亏均为 0 分，下局严格逆时针轮庄。</span>
+                  <span className="px-2.5 py-1 rounded text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-600">
+                    国标流局零和
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span>牌墙已摸完，本局流局荒庄，下局由原庄家继续连庄。</span>
+                  <span
+                    className={`px-2.5 py-1 rounded text-xs font-semibold ${
+                      settlement.kongKept
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                    }`}
+                  >
+                    {settlement.kongKept ? '荒庄不荒杠：已生效杠分保留' : '荒庄荒杠：本局杠分作废'}
+                  </span>
+                </>
+              )}
             </div>
           )}
 
-          {/* Kong Records */}
-          <div className="p-4 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                本局杠分明细
-              </h3>
-              {!isWin && !settlement.kongKept && settlement.kongRecords.length > 0 && (
-                <span className="text-[11px] text-rose-400">（流局作废，不计入盈亏）</span>
+          {/* Kong Records (Henan only — MCR has no independent kong scoring) */}
+          {!isMcr && (
+            <div className="p-4 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  本局杠分明细
+                </h3>
+                {!isWin && !settlement.kongKept && settlement.kongRecords.length > 0 && (
+                  <span className="text-[11px] text-rose-400">（流局作废，不计入盈亏）</span>
+                )}
+              </div>
+              {settlement.kongRecords.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {settlement.kongRecords.map((rec, idx) => (
+                    <div
+                      key={idx}
+                      className={`p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between ${
+                        rec.invalidated || (!isWin && !settlement.kongKept)
+                          ? 'opacity-50 line-through'
+                          : ''
+                      }`}
+                    >
+                      <div>
+                        <span className="font-semibold text-slate-200">
+                          {labelOf(rec.actorSeat)} · {formatMeldType(rec.kongType)}【
+                          {formatTileKindName(rec.tileKind)}】
+                        </span>
+                        {rec.fromSeat !== undefined && (
+                          <span className="text-slate-400 ml-1">
+                            (由 {labelOf(rec.fromSeat)} 点杠)
+                          </span>
+                        )}
+                        {rec.invalidated && (
+                          <span className="ml-1.5 text-rose-400">(被抢杠作废)</span>
+                        )}
+                      </div>
+                      <span className="font-bold text-emerald-300">
+                        +{rec.scoreDeltas[rec.actorSeat]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-xs text-slate-500">本局无开杠记录</div>
               )}
             </div>
-            {settlement.kongRecords.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                {settlement.kongRecords.map((rec, idx) => (
-                  <div
-                    key={idx}
-                    className={`p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between ${
-                      rec.invalidated || (!isWin && !settlement.kongKept) ? 'opacity-50 line-through' : ''
-                    }`}
-                  >
-                    <div>
-                      <span className="font-semibold text-slate-200">
-                        {labelOf(rec.actorSeat)} · {formatMeldType(rec.kongType)}【
-                        {formatTileKindName(rec.tileKind)}】
-                      </span>
-                      {rec.fromSeat !== undefined && (
-                        <span className="text-slate-400 ml-1">
-                          (由 {labelOf(rec.fromSeat)} 点杠)
-                        </span>
-                      )}
-                      {rec.invalidated && (
-                        <span className="ml-1.5 text-rose-400">(被抢杠作废)</span>
-                      )}
-                    </div>
-                    <span className="font-bold text-emerald-300">
-                      +{rec.scoreDeltas[rec.actorSeat]}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-xs text-slate-500">本局无开杠记录</div>
-            )}
-          </div>
+          )}
 
           {/* 4-Player Net Deltas & Cumulative Scores */}
           <div className="rounded-xl bg-slate-900/75 border border-slate-800 overflow-hidden">
@@ -281,7 +448,7 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
               <thead className="bg-slate-950/80 text-slate-400 text-xs">
                 <tr>
                   <th className="px-4 py-2.5">玩家</th>
-                  <th className="px-4 py-2.5">下跑</th>
+                  <th className="px-4 py-2.5">{isMcr ? '本局门风' : '下跑'}</th>
                   <th className="px-4 py-2.5">本局净盈亏</th>
                   <th className="px-4 py-2.5">累计总分</th>
                 </tr>
@@ -296,7 +463,11 @@ export const SettlementModal: React.FC<SettlementModalProps> = ({
                         {labelOf(seat)}
                       </td>
                       <td className="px-4 py-2.5 text-amber-300">
-                        {settlement.xiapaoBySeat[seat]} 跑
+                        {isMcr
+                          ? seatWinds
+                            ? `${formatWind(seatWinds[seat])}风`
+                            : '-'
+                          : `${settlement.xiapaoBySeat[seat]} 跑`}
                       </td>
                       <td
                         className={`px-4 py-2.5 font-bold tabular-nums ${

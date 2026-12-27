@@ -24,6 +24,7 @@ import type {
   DealerRotationPolicy,
   RuleSet,
   ScoreCalculator,
+  WaitFanEstimate,
   WinContext,
 } from '../../src/rules/types';
 
@@ -41,19 +42,28 @@ export interface MockRuleSetControls {
     visiblePool: VisibleTilePoolInput,
   ) => readonly DiscardTenpaiHint[];
   minThresholdFn?: (ctx: WinContext, config: RuleConfig) => boolean;
+  estimateWaitFanFn?: (ctx: WinContext, config: RuleConfig) => WaitFanEstimate;
   recordedWinContexts: WinContext[];
+  recordedWaitFanContexts: WinContext[];
   recordedVisiblePools: VisibleTilePoolInput[];
 }
 
 export function createMockRuleSet(
-  overrides: Partial<Omit<MockRuleSetControls, 'recordedWinContexts' | 'recordedVisiblePools'>> = {},
+  overrides: Partial<
+    Omit<
+      MockRuleSetControls,
+      'recordedWinContexts' | 'recordedWaitFanContexts' | 'recordedVisiblePools'
+    >
+  > = {},
 ): { readonly ruleSet: RuleSet; readonly controls: MockRuleSetControls } {
   const controls: MockRuleSetControls = {
     huPredicate: overrides.huPredicate,
     tenpaiWaitsFn: overrides.tenpaiWaitsFn,
     discardTenpaiFn: overrides.discardTenpaiFn,
     minThresholdFn: overrides.minThresholdFn,
+    estimateWaitFanFn: overrides.estimateWaitFanFn,
     recordedWinContexts: [],
+    recordedWaitFanContexts: [],
     recordedVisiblePools: [],
   };
 
@@ -107,6 +117,15 @@ export function createMockRuleSet(
       }
       return true;
     },
+
+    ...(overrides.estimateWaitFanFn
+      ? {
+          estimateWaitFan(ctx: WinContext, config: RuleConfig): WaitFanEstimate {
+            controls.recordedWaitFanContexts.push(ctx);
+            return controls.estimateWaitFanFn!(ctx, config);
+          },
+        }
+      : {}),
 
     createKongScoreRecord(
       kongType: KongType,
@@ -306,6 +325,9 @@ export function createMockRuleSet(
     dealerRotationPolicy,
 
     createTilePool(config: RuleConfig): readonly TileId[] {
+      if (config.includeFlowers) {
+        return Array.from({ length: 144 }, (_, i) => i);
+      }
       const count = config.includeHonors ? 136 : 108;
       return Array.from({ length: count }, (_, i) => i);
     },
@@ -338,7 +360,7 @@ export function createMockRuleSet(
  * prefix/suffix tiles are placed while preserving every TileId exactly once.
  */
 export function buildControlledWall(params: {
-  totalTiles?: 108 | 136;
+  totalTiles?: 108 | 136 | 144;
   dealerHand: readonly TileId[]; // 14 tiles
   seat1Hand?: readonly TileId[]; // up to 13 tiles
   seat2Hand?: readonly TileId[]; // up to 13 tiles

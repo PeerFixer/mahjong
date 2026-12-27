@@ -1,5 +1,20 @@
-import type { MeldType, SeatIndex, TileId, TileKind, Wind, WinType } from '../../core';
-import { getTileInfo, getTileLabel, tileIdToKind, tileKindToId } from '../../core';
+import type {
+  MeldType,
+  RuleConfig,
+  RuleSetId,
+  SeatIndex,
+  TileId,
+  TileKind,
+  Wind,
+  WinType,
+} from '../../core';
+import {
+  getTileInfo,
+  getTileLabel,
+  resolveMinFan,
+  tileIdToKind,
+  tileKindToId,
+} from '../../core';
 
 export const WIND_NAMES: Readonly<Record<Wind, string>> = {
   east: '东',
@@ -39,6 +54,42 @@ export function formatSeatLabel(seat: SeatIndex, viewerSeat: SeatIndex = 0): str
 
 export function formatWind(wind: Wind): string {
   return WIND_NAMES[wind];
+}
+
+export function formatPrevalentWind(wind: Wind): string {
+  return `${WIND_NAMES[wind]}风圈`;
+}
+
+export function formatRuleSetName(ruleSetId: RuleSetId): string {
+  return ruleSetId === 'mcr' ? '国标麻将' : '河南麻将';
+}
+
+export function getRuleConfigTags(config: RuleConfig): string[] {
+  if (config.ruleSetId === 'mcr') {
+    const minFan = resolveMinFan(config);
+    return [
+      config.includeFlowers ? '144张带花' : '136张无花',
+      `${minFan}番起胡`,
+      config.allowChi ? '允许吃牌' : '不可吃牌',
+      config.allowMultiWin ? '一炮多响' : '截胡',
+      `底分 ${config.baseScore}`,
+      config.matchMode === 'fixed' ? `定局 ${config.totalRounds} 局` : '自由局',
+    ];
+  }
+
+  return [
+    config.includeHonors ? '136张带风' : '108张无风',
+    config.enableHun ? '带混儿' : '纯素无混',
+    config.winMode === 'self_draw_only' ? '仅自摸' : '可点炮',
+    config.enableXiaPao ? '下跑' : '无下跑',
+    `底分 ${config.baseScore}`,
+    config.matchMode === 'fixed' ? `定局 ${config.totalRounds} 局` : '自由局',
+  ];
+}
+
+export function formatRuleSummary(config: RuleConfig): string {
+  const prefix = formatRuleSetName(config.ruleSetId);
+  return `${prefix} · ${getRuleConfigTags(config).join(' · ')}`;
 }
 
 export function formatTileName(tileId: TileId): string {
